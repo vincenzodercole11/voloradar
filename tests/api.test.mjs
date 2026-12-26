@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import worker from '../src/worker.js';
 import { onRequestGet } from '../functions/api/search.js';
 import { findAirports, extractIata } from '../public/js/airports.js';
 
@@ -40,6 +41,16 @@ async function runTests() {
   for (let i = 1; i < searchJson.flights.length; i++) {
     assert.ok(searchJson.flights[i].price >= searchJson.flights[i - 1].price);
   }
+
+  // 5. Worker entrypoint routing (/api/search + static ASSETS)
+  const workerApiRes = await worker.fetch(new Request('https://example.com/api/search?status=1'), {}, {});
+  assert.equal(workerApiRes.status, 200);
+  const workerStaticRes = await worker.fetch(
+    new Request('https://example.com/'),
+    { ASSETS: { fetch: async () => new Response('<html></html>', { status: 200 }) } },
+    {}
+  );
+  assert.equal(workerStaticRes.status, 200);
 
   console.log('All VoloRadar tests passed!');
 }

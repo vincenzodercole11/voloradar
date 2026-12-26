@@ -5,11 +5,11 @@
   "private": true,
   "description": "Comparatore orari e prezzi voli multi-provider su Cloudflare Pages",
   "scripts": {
-    "dev": "npx wrangler pages dev public --port 8788",
-    "deploy": "npx wrangler pages deploy public",
+    "dev": "npx wrangler dev --port 8788",
+    "deploy": "npx wrangler deploy",
     "test": "node tests/api.test.mjs"
   },
   "devDependencies": {
-    "wrangler": "^3.99.0"
+    "wrangler": "^4.0.0"
   }
 }
