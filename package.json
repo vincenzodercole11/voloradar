@@ -1,0 +1,15 @@
+{
+  "name": "voloradar",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "description": "Comparatore orari e prezzi voli multi-provider su Cloudflare Pages",
+  "scripts": {
+    "dev": "npx wrangler pages dev public --port 8788",
+    "deploy": "npx wrangler pages deploy public",
+    "test": "node tests/api.test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^3.99.0"
+  }
+}
