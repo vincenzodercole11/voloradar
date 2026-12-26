@@ -67,6 +67,25 @@ async function runTests() {
   assert.equal(actsJson.ok, true);
   assert.ok(actsJson.activities.length >= 5, 'Should return curated London activities');
 
+  // 6. Children parameter support in flights & hotels
+  const kidsFlightRes = await worker.fetch(
+    new Request('https://example.com/api/search?origin=FCO&destination=LHR&departureDate=2027-02-10&returnDate=2027-02-14&passengers=2&children=2&cabin=ECONOMY'),
+    {},
+    {}
+  );
+  assert.equal(kidsFlightRes.status, 200);
+  const kidsFlightJson = await kidsFlightRes.json();
+  assert.ok(kidsFlightJson.flights[0].price > searchJson.flights[0].price, 'Adding children should increase total flight price');
+
+  const kidsHotelRes = await worker.fetch(
+    new Request('https://example.com/api/hotels?cityCode=LHR&cityName=Londra&checkIn=2027-02-10&checkOut=2027-02-14&guests=2&children=2&rooms=1'),
+    {},
+    {}
+  );
+  assert.equal(kidsHotelRes.status, 200);
+  const kidsHotelJson = await kidsHotelRes.json();
+  assert.ok(kidsHotelJson.hotels[0].totalPrice > hotelsJson.hotels[0].totalPrice, 'Adding children should adjust hotel price');
+
   const workerStaticRes = await worker.fetch(
     new Request('https://example.com/'),
     { ASSETS: { fetch: async () => new Response('<html></html>', { status: 200 }) } },

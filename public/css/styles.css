@@ -372,7 +372,7 @@ button {
 
 .hotel-fields-grid {
   display: grid;
-  grid-template-columns: 1.5fr 1fr 1fr 0.8fr 0.8fr 0.9fr;
+  grid-template-columns: 1.4fr 0.95fr 0.95fr 0.75fr 0.75fr 0.7fr 0.85fr;
   gap: 10px;
   align-items: end;
 }

@@ -67,14 +67,25 @@
 
               <div class="search-meta-controls">
                 <label class="inline-select">
-                  <span>Passeggeri</span>
-                  <select id="passengersInput" name="passengers" aria-label="Numero passeggeri">
+                  <span>Adulti</span>
+                  <select id="passengersInput" name="passengers" aria-label="Numero adulti">
                     <option value="1" selected>1 adulto</option>
                     <option value="2">2 adulti</option>
                     <option value="3">3 adulti</option>
                     <option value="4">4 adulti</option>
                     <option value="5">5 adulti</option>
                     <option value="6">6 adulti</option>
+                  </select>
+                </label>
+
+                <label class="inline-select">
+                  <span>Bambini</span>
+                  <select id="childrenInput" name="children" aria-label="Numero bambini (2-11 anni)">
+                    <option value="0" selected>0 bambini</option>
+                    <option value="1">1 bambino</option>
+                    <option value="2">2 bambini</option>
+                    <option value="3">3 bambini</option>
+                    <option value="4">4 bambini</option>
                   </select>
                 </label>
 
@@ -238,12 +249,22 @@
                 <input type="date" id="hotelCheckOutInput" required />
               </div>
               <div class="field-group">
-                <label for="hotelGuestsInput">Ospiti</label>
+                <label for="hotelGuestsInput">Adulti</label>
                 <select id="hotelGuestsInput" class="field-select">
-                  <option value="1">1 ospite</option>
-                  <option value="2" selected>2 ospiti</option>
-                  <option value="3">3 ospiti</option>
-                  <option value="4">4 ospiti</option>
+                  <option value="1">1 adulto</option>
+                  <option value="2" selected>2 adulti</option>
+                  <option value="3">3 adulti</option>
+                  <option value="4">4 adulti</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label for="hotelChildrenInput">Bambini</label>
+                <select id="hotelChildrenInput" class="field-select">
+                  <option value="0" selected>0 bambini</option>
+                  <option value="1">1 bambino</option>
+                  <option value="2">2 bambini</option>
+                  <option value="3">3 bambini</option>
+                  <option value="4">4 bambini</option>
                 </select>
               </div>
               <div class="field-group">

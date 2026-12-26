@@ -66,6 +66,7 @@ const departureDateInput = document.getElementById('departureDateInput');
 const returnDateInput = document.getElementById('returnDateInput');
 const returnDateGroup = document.getElementById('returnDateGroup');
 const passengersInput = document.getElementById('passengersInput');
+const childrenInput = document.getElementById('childrenInput');
 const cabinInput = document.getElementById('cabinInput');
 const searchSubmitBtn = document.getElementById('searchSubmitBtn');
 const recentSearchesBar = document.getElementById('recentSearchesBar');
@@ -91,6 +92,7 @@ const hotelCitySuggestions = document.getElementById('hotelCitySuggestions');
 const hotelCheckInInput = document.getElementById('hotelCheckInInput');
 const hotelCheckOutInput = document.getElementById('hotelCheckOutInput');
 const hotelGuestsInput = document.getElementById('hotelGuestsInput');
+const hotelChildrenInput = document.getElementById('hotelChildrenInput');
 const hotelRoomsInput = document.getElementById('hotelRoomsInput');
 const hotelSearchBtn = document.getElementById('hotelSearchBtn');
 const hotelResultsSection = document.getElementById('hotelResultsSection');
@@ -289,8 +291,9 @@ async function fetchProviderStatus() {
 }
 
 // ==================== FLIGHTS ====================
-function buildMetaSearchLinks({ origin, destination, departureDate, returnDate, tripType, passengers, cabin }) {
+function buildMetaSearchLinks({ origin, destination, departureDate, returnDate, tripType, passengers, children, cabin }) {
   const pax = Number(passengers) || 1;
+  const kids = Number(children) || 0;
   const isRT = tripType === 'roundtrip' && returnDate;
   const gfQuery = isRT
     ? `Flights to ${destination} from ${origin} on ${departureDate} through ${returnDate}`
@@ -298,26 +301,28 @@ function buildMetaSearchLinks({ origin, destination, departureDate, returnDate, 
   const depCompact = departureDate.replaceAll('-', '').slice(2);
   const retCompact = isRT ? returnDate.replaceAll('-', '').slice(2) : '';
   const skyCabin = cabin === 'BUSINESS' ? 'business' : cabin === 'FIRST' ? 'first' : cabin === 'PREMIUM_ECONOMY' ? 'premiumeconomy' : 'economy';
+  const skyKids = kids > 0 ? `&childrenv2=${Array(kids).fill(8).join('|')}` : '';
+  const kayakPax = kids > 0 ? `${pax}adults/${kids}children` : `${pax}adults`;
 
   return [
     { name: 'Google Flights', url: `https://www.google.com/travel/flights?q=${encodeURIComponent(gfQuery)}&curr=EUR` },
     {
       name: 'Skyscanner',
       url: isRT
-        ? `https://www.skyscanner.it/trasporti/voli/${origin.toLowerCase()}/${destination.toLowerCase()}/${depCompact}/${retCompact}/?adults=${pax}&cabinclass=${skyCabin}`
-        : `https://www.skyscanner.it/trasporti/voli/${origin.toLowerCase()}/${destination.toLowerCase()}/${depCompact}/?adults=${pax}&cabinclass=${skyCabin}`
+        ? `https://www.skyscanner.it/trasporti/voli/${origin.toLowerCase()}/${destination.toLowerCase()}/${depCompact}/${retCompact}/?adults=${pax}${skyKids}&cabinclass=${skyCabin}`
+        : `https://www.skyscanner.it/trasporti/voli/${origin.toLowerCase()}/${destination.toLowerCase()}/${depCompact}/?adults=${pax}${skyKids}&cabinclass=${skyCabin}`
     },
     {
       name: 'Kayak',
       url: isRT
-        ? `https://www.kayak.it/flights/${origin}-${destination}/${departureDate}/${returnDate}/${pax}adults`
-        : `https://www.kayak.it/flights/${origin}-${destination}/${departureDate}/${pax}adults`
+        ? `https://www.kayak.it/flights/${origin}-${destination}/${departureDate}/${returnDate}/${kayakPax}`
+        : `https://www.kayak.it/flights/${origin}-${destination}/${departureDate}/${kayakPax}`
     },
     {
       name: 'Kiwi.com',
       url: isRT
-        ? `https://www.kiwi.com/it/search/results/${origin}/${destination}/${departureDate}/${returnDate}?adults=${pax}`
-        : `https://www.kiwi.com/it/search/results/${origin}/${destination}/${departureDate}/no-return?adults=${pax}`
+        ? `https://www.kiwi.com/it/search/results/${origin}/${destination}/${departureDate}/${returnDate}?adults=${pax}&children=${kids}`
+        : `https://www.kiwi.com/it/search/results/${origin}/${destination}/${departureDate}/no-return?adults=${pax}&children=${kids}`
     }
   ];
 }
@@ -501,7 +506,7 @@ function renderFlights(flights) {
         </div>
 
         <div class="flight-drawer" hidden>
-          <div class="drawer-meta">Classe: <strong>${f.cabinLabel || 'Economy'}</strong> · ${state.lastQuery?.passengers || 1} passeggero/i</div>
+          <div class="drawer-meta">Classe: <strong>${f.cabinLabel || 'Economy'}</strong> · ${state.lastQuery?.passengers || 1} adult${Number(state.lastQuery?.passengers) > 1 ? 'i' : 'o'}${Number(state.lastQuery?.children) > 0 ? `, ${state.lastQuery.children} bambin${Number(state.lastQuery.children) > 1 ? 'i' : 'o'}` : ''}</div>
           <div class="drawer-links">
             ${state.metaLinks.map((l) => `<a class="meta-pill-link" href="${l.url}" target="_blank" rel="noopener noreferrer">${l.name} ↗</a>`).join('')}
           </div>
@@ -540,6 +545,7 @@ async function handleFlightSearch(e) {
   const departureDate = departureDateInput.value;
   const returnDate = tripType === 'roundtrip' ? returnDateInput.value : '';
   const passengers = passengersInput.value;
+  const children = childrenInput.value;
   const cabin = cabinInput.value;
 
   if (!origin || !destination || origin === destination) {
@@ -547,11 +553,13 @@ async function handleFlightSearch(e) {
     return;
   }
 
-  // Sync destination & dates to Hotel and Activities tabs + Itinerary days
+  // Sync destination, dates & guests to Hotel and Activities tabs + Itinerary days
   hotelCityInput.value = destinationInput.value;
   hotelCityInput.dataset.iata = destination;
   hotelCheckInInput.value = departureDate;
   if (returnDate) hotelCheckOutInput.value = returnDate;
+  if (Number(passengers) <= 4) hotelGuestsInput.value = passengers;
+  hotelChildrenInput.value = children;
   activityCityInput.value = destinationInput.value;
   activityCityInput.dataset.iata = destination;
   syncTripDatesToDays(departureDate, returnDate);
@@ -565,6 +573,7 @@ async function handleFlightSearch(e) {
     returnDate,
     tripType,
     passengers,
+    children,
     cabin
   };
 
@@ -587,6 +596,7 @@ async function handleFlightSearch(e) {
       destination,
       departureDate,
       passengers,
+      children,
       cabin,
       ...(returnDate ? { returnDate } : {})
     });
@@ -607,13 +617,16 @@ async function handleFlightSearch(e) {
 }
 
 // ==================== HOTELS ====================
-function buildHotelMetaLinks({ cityName, checkIn, checkOut, guests, rooms }) {
+function buildHotelMetaLinks({ cityName, checkIn, checkOut, guests, children, rooms }) {
   const q = encodeURIComponent(cityName);
+  const kids = Number(children) || 0;
+  const bookingKids = kids > 0 ? `&group_children=${kids}${Array(kids).fill('&age=8').join('')}` : '';
+  const expediaKids = kids > 0 ? `&children=${Array(kids).fill('1_8').join(',')}` : '';
   return [
-    { name: 'Booking.com', url: `https://www.booking.com/searchresults.it.html?ss=${q}&checkin=${checkIn}&checkout=${checkOut}&group_adults=${guests}&no_rooms=${rooms}` },
-    { name: 'Airbnb', url: `https://www.airbnb.it/s/${q}/homes?checkin=${checkIn}&checkout=${checkOut}&adults=${guests}` },
+    { name: 'Booking.com', url: `https://www.booking.com/searchresults.it.html?ss=${q}&checkin=${checkIn}&checkout=${checkOut}&group_adults=${guests}${bookingKids}&no_rooms=${rooms}` },
+    { name: 'Airbnb', url: `https://www.airbnb.it/s/${q}/homes?checkin=${checkIn}&checkout=${checkOut}&adults=${guests}&children=${kids}` },
     { name: 'Google Hotels', url: `https://www.google.com/travel/hotels/${q}?q=${q}+hotels&checkin=${checkIn}&checkout=${checkOut}` },
-    { name: 'Expedia', url: `https://www.expedia.it/Hotel-Search?destination=${q}&startDate=${checkIn}&endDate=${checkOut}&adults=${guests}&rooms=${rooms}` }
+    { name: 'Expedia', url: `https://www.expedia.it/Hotel-Search?destination=${q}&startDate=${checkIn}&endDate=${checkOut}&adults=${guests}${expediaKids}&rooms=${rooms}` }
   ];
 }
 
@@ -705,6 +718,7 @@ async function handleHotelSearch(e) {
   const checkIn = hotelCheckInInput.value;
   const checkOut = hotelCheckOutInput.value;
   const guests = hotelGuestsInput.value;
+  const children = hotelChildrenInput.value;
   const rooms = hotelRoomsInput.value;
 
   if (!cityCode) {
@@ -712,7 +726,7 @@ async function handleHotelSearch(e) {
     return;
   }
 
-  state.lastHotelQuery = { cityCode, cityName, checkIn, checkOut, guests, rooms };
+  state.lastHotelQuery = { cityCode, cityName, checkIn, checkOut, guests, children, rooms };
   state.hotelMetaLinks = buildHotelMetaLinks(state.lastHotelQuery);
   hotelMetaLinks.innerHTML = state.hotelMetaLinks
     .map((l) => `<a class="meta-pill-link" href="${l.url}" target="_blank" rel="noopener noreferrer">${l.name} ↗</a>`)
@@ -724,7 +738,7 @@ async function handleHotelSearch(e) {
   hotelSearchBtn.disabled = true;
 
   try {
-    const params = new URLSearchParams({ cityCode, cityName, checkIn, checkOut, guests, rooms });
+    const params = new URLSearchParams({ cityCode, cityName, checkIn, checkOut, guests, children, rooms });
     const res = await fetch(`/api/hotels?${params.toString()}`);
     if (!res.ok) throw new Error(`Errore HTTP ${res.status}`);
     const data = await res.json();

@@ -114,7 +114,8 @@ function generateDemoHotels(params) {
 
   return templates.map((t, idx) => {
     const jitter = ((seed + idx * 13) % 28) - 10;
-    const pricePerNight = Math.max(42, Math.round((t.base + jitter) * (1 + (params.rooms - 1) * 0.85)));
+    const childFactor = 1 + (params.children || 0) * 0.12;
+    const pricePerNight = Math.max(42, Math.round((t.base + jitter) * (1 + (params.rooms - 1) * 0.85) * childFactor));
     const totalPrice = pricePerNight * nights;
     const suffix = suffixes[(seed + idx) % suffixes.length];
 
@@ -151,6 +152,7 @@ export async function onRequestGet(context) {
   const checkIn = (url.searchParams.get('checkIn') || '').trim();
   const checkOut = (url.searchParams.get('checkOut') || '').trim();
   const guests = Math.min(8, Math.max(1, Number(url.searchParams.get('guests') || 2)));
+  const children = Math.min(6, Math.max(0, Number(url.searchParams.get('children') || 0)));
   const rooms = Math.min(4, Math.max(1, Number(url.searchParams.get('rooms') || 1)));
 
   if (!/^[A-Z]{3}$/.test(cityCode)) {
@@ -160,7 +162,7 @@ export async function onRequestGet(context) {
     return jsonResponse({ error: 'Date check-in / check-out non valide.' }, 400);
   }
 
-  const params = { cityCode, cityName, checkIn, checkOut, guests, rooms };
+  const params = { cityCode, cityName, checkIn, checkOut, guests, children, rooms };
   let hotels = [];
   const errors = [];
 

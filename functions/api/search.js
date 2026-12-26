@@ -102,6 +102,9 @@ async function fetchAmadeusFlights(params, env) {
     currencyCode: 'EUR',
     max: '20'
   });
+  if (params.children > 0) {
+    query.set('children', String(params.children));
+  }
   if (params.returnDate) {
     query.set('returnDate', params.returnDate);
   }
@@ -171,7 +174,10 @@ async function fetchDuffelFlights(params, env) {
     });
   }
 
-  const passengers = Array.from({ length: params.passengers }, () => ({ type: 'adult' }));
+  const passengers = [
+    ...Array.from({ length: params.passengers }, () => ({ type: 'adult' })),
+    ...Array.from({ length: params.children }, () => ({ type: 'child', age: 8 }))
+  ];
   const cabinMap = {
     ECONOMY: 'economy',
     PREMIUM_ECONOMY: 'premium_economy',
@@ -250,6 +256,9 @@ async function fetchSerpApiFlights(params, env) {
     type: params.returnDate ? '1' : '2',
     api_key: env.SERPAPI_KEY
   });
+  if (params.children > 0) {
+    query.set('children', String(params.children));
+  }
   if (params.returnDate) {
     query.set('return_date', params.returnDate);
   }
@@ -340,9 +349,10 @@ function generateDemoFlights(params) {
 
     const hub = layoverHubs[(seed + idx) % layoverHubs.length];
     const priceJitter = ((seed + idx * 19) % 35) - 10;
+    const passengerFactor = params.passengers + (params.children * 0.75);
     const price = Math.max(
       29,
-      Math.round((c.base + priceJitter) * cabinMultiplier * rtMultiplier * params.passengers)
+      Math.round((c.base + priceJitter) * cabinMultiplier * rtMultiplier * passengerFactor)
     );
 
     const outbound = {
@@ -405,6 +415,7 @@ export async function onRequestGet(context) {
   const departureDate = (url.searchParams.get('departureDate') || '').trim();
   const returnDate = (url.searchParams.get('returnDate') || '').trim();
   const passengers = Math.min(9, Math.max(1, Number(url.searchParams.get('passengers') || 1)));
+  const children = Math.min(6, Math.max(0, Number(url.searchParams.get('children') || 0)));
   const cabin = (url.searchParams.get('cabin') || 'ECONOMY').toUpperCase().trim();
 
   if (!/^[A-Z]{3}$/.test(origin) || !/^[A-Z]{3}$/.test(destination)) {
@@ -417,7 +428,7 @@ export async function onRequestGet(context) {
     return jsonResponse({ error: 'Data di ritorno non valida.' }, 400);
   }
 
-  const params = { origin, destination, departureDate, returnDate, passengers, cabin };
+  const params = { origin, destination, departureDate, returnDate, passengers, children, cabin };
   const tasks = [];
 
   if (env.AMADEUS_CLIENT_ID && env.AMADEUS_CLIENT_SECRET) {
