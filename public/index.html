@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VoloRadar — Comparatore Orari e Prezzi Voli</title>
-  <meta name="description" content="Confronta orari, scali e prezzi dei voli su più provider ufficiali e meta-motori di ricerca in un'unica schermata, senza registrazione." />
+  <title>VoloRadar — Trip Planner Completo: Voli, Hotel, Attrazioni &amp; Itinerario</title>
+  <meta name="description" content="Pianifica il tuo viaggio completo: confronta voli, hotel, attrazioni e attività e costruisci il tuo itinerario giorno per giorno con calcolo del budget, senza registrazione." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -23,214 +23,429 @@
         <span class="brand-name">VoloRadar</span>
       </a>
 
+      <nav class="main-nav" aria-label="Sezioni Trip Planner">
+        <button type="button" class="nav-tab active" data-tab="flights">Voli</button>
+        <button type="button" class="nav-tab" data-tab="hotels">Hotel</button>
+        <button type="button" class="nav-tab" data-tab="activities">Attrazioni</button>
+        <button type="button" class="nav-tab" data-tab="itinerary">
+          Il mio Viaggio <span id="tripBadge" class="trip-badge">0</span>
+        </button>
+      </nav>
+
       <div class="header-actions">
         <div id="providerStatusPill" class="status-pill" title="Stato provider dati">
           <span class="status-dot"></span>
-          <span id="providerStatusText">Verifica provider...</span>
+          <span id="providerStatusText">Verifica...</span>
         </div>
-        <button type="button" id="openApiModalBtn" class="btn-ghost btn-sm">
-          Configura API
-        </button>
+        <button type="button" id="openApiModalBtn" class="btn-ghost btn-sm">API</button>
       </div>
     </div>
   </header>
 
   <main>
-    <section class="hero-section">
-      <div class="container">
-        <div class="hero-copy">
-          <h1>Confronta orari e prezzi dei voli</h1>
-          <p>Interroga più aggregatori ufficiali in parallelo e verifica subito le tariffe sui principali meta-motori. Nessun account richiesto.</p>
+    <!-- ==================== TAB 1: VOLI ==================== -->
+    <section id="tab-flights" class="tab-panel active">
+      <div class="hero-section">
+        <div class="container">
+          <div class="hero-copy">
+            <h1>Pianifica il tuo viaggio completo</h1>
+            <p>Confronta voli, hotel e attrazioni su più fonti ufficiali e organizza l'itinerario giorno per giorno senza registrarti.</p>
+          </div>
+
+          <form id="searchForm" class="search-card" autocomplete="off">
+            <div class="search-top-row">
+              <div class="trip-toggle" role="radiogroup" aria-label="Tipo di viaggio">
+                <label class="trip-option">
+                  <input type="radio" name="tripType" value="roundtrip" checked />
+                  <span>Andata e ritorno</span>
+                </label>
+                <label class="trip-option">
+                  <input type="radio" name="tripType" value="oneway" />
+                  <span>Solo andata</span>
+                </label>
+              </div>
+
+              <div class="search-meta-controls">
+                <label class="inline-select">
+                  <span>Passeggeri</span>
+                  <select id="passengersInput" name="passengers" aria-label="Numero passeggeri">
+                    <option value="1" selected>1 adulto</option>
+                    <option value="2">2 adulti</option>
+                    <option value="3">3 adulti</option>
+                    <option value="4">4 adulti</option>
+                    <option value="5">5 adulti</option>
+                    <option value="6">6 adulti</option>
+                  </select>
+                </label>
+
+                <label class="inline-select">
+                  <span>Classe</span>
+                  <select id="cabinInput" name="cabin" aria-label="Classe di viaggio">
+                    <option value="ECONOMY" selected>Economy</option>
+                    <option value="PREMIUM_ECONOMY">Premium Economy</option>
+                    <option value="BUSINESS">Business</option>
+                    <option value="FIRST">First</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div class="search-fields-grid">
+              <div class="field-group autocomplete-wrapper">
+                <label for="originInput">Partenza</label>
+                <input type="text" id="originInput" name="origin" placeholder="Città o IATA (es. Roma, FCO)" value="Roma (FCO)" data-iata="FCO" required />
+                <ul id="originSuggestions" class="suggestions-list" role="listbox" hidden></ul>
+              </div>
+
+              <button type="button" id="swapAirportsBtn" class="swap-btn" aria-label="Scambia partenza e destinazione" title="Scambia aeroporti">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>
+                </svg>
+              </button>
+
+              <div class="field-group autocomplete-wrapper">
+                <label for="destinationInput">Destinazione</label>
+                <input type="text" id="destinationInput" name="destination" placeholder="Città o IATA (es. Londra, LHR)" value="Londra (LHR)" data-iata="LHR" required />
+                <ul id="destinationSuggestions" class="suggestions-list" role="listbox" hidden></ul>
+              </div>
+
+              <div class="field-group">
+                <label for="departureDateInput">Andata</label>
+                <input type="date" id="departureDateInput" name="departureDate" required />
+              </div>
+
+              <div class="field-group" id="returnDateGroup">
+                <label for="returnDateInput">Ritorno</label>
+                <input type="date" id="returnDateInput" name="returnDate" />
+              </div>
+
+              <div class="search-submit-wrap">
+                <button type="submit" id="searchSubmitBtn" class="btn-primary">Cerca voli</button>
+              </div>
+            </div>
+
+            <div id="recentSearchesBar" class="recent-searches" hidden>
+              <span class="recent-label">Ricerche recenti:</span>
+              <div id="recentSearchesList" class="recent-chips"></div>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <section id="resultsSection" class="results-section container" hidden>
+        <div class="metasearch-bar">
+          <div class="metasearch-copy">
+            <strong>Confronto voli multi-sito</strong>
+            <span>Apri la stessa ricerca precompilata sui principali motori esterni:</span>
+          </div>
+          <div id="metaLinksContainer" class="metasearch-links"></div>
         </div>
 
-        <form id="searchForm" class="search-card" autocomplete="off">
-          <div class="search-top-row">
-            <div class="trip-toggle" role="radiogroup" aria-label="Tipo di viaggio">
-              <label class="trip-option">
-                <input type="radio" name="tripType" value="roundtrip" checked />
-                <span>Andata e ritorno</span>
-              </label>
-              <label class="trip-option">
-                <input type="radio" name="tripType" value="oneway" />
-                <span>Solo andata</span>
-              </label>
-            </div>
-
-            <div class="search-meta-controls">
-              <label class="inline-select">
-                <span>Passeggeri</span>
-                <select id="passengersInput" name="passengers" aria-label="Numero passeggeri">
-                  <option value="1" selected>1 adulto</option>
-                  <option value="2">2 adulti</option>
-                  <option value="3">3 adulti</option>
-                  <option value="4">4 adulti</option>
-                  <option value="5">5 adulti</option>
-                  <option value="6">6 adulti</option>
-                </select>
-              </label>
-
-              <label class="inline-select">
-                <span>Classe</span>
-                <select id="cabinInput" name="cabin" aria-label="Classe di viaggio">
-                  <option value="ECONOMY" selected>Economy</option>
-                  <option value="PREMIUM_ECONOMY">Premium Economy</option>
-                  <option value="BUSINESS">Business</option>
-                  <option value="FIRST">First</option>
-                </select>
-              </label>
-            </div>
+        <div id="demoNoticeBanner" class="notice-banner" hidden>
+          <div class="notice-content">
+            <strong>Modalità Demo attiva</strong> — Nessuna chiave API configurata su Cloudflare. I dati mostrati sono simulazioni realistiche, mentre i link esterni aprono ricerche reali.
           </div>
+          <button type="button" id="bannerConfigBtn" class="btn-outline btn-sm">Collega API</button>
+        </div>
 
-          <div class="search-fields-grid">
-            <div class="field-group autocomplete-wrapper">
-              <label for="originInput">Partenza</label>
-              <input
-                type="text"
-                id="originInput"
-                name="origin"
-                placeholder="Città o codice IATA (es. Roma, FCO)"
-                value="Roma (FCO)"
-                data-iata="FCO"
-                required
-              />
-              <ul id="originSuggestions" class="suggestions-list" role="listbox" hidden></ul>
+        <div class="results-layout">
+          <aside class="filters-panel" aria-label="Filtri voli">
+            <div class="filters-header">
+              <h2>Filtri</h2>
+              <button type="button" id="resetFiltersBtn" class="btn-text">Ripristina</button>
+            </div>
+            <div class="filter-block">
+              <h3>Scali</h3>
+              <div class="checkbox-stack">
+                <label><input type="radio" name="stopsFilter" value="all" checked /> Qualsiasi</label>
+                <label><input type="radio" name="stopsFilter" value="0" /> Solo diretti</label>
+                <label><input type="radio" name="stopsFilter" value="1" /> Massimo 1 scalo</label>
+              </div>
+            </div>
+            <div class="filter-block">
+              <h3>Fascia oraria partenza</h3>
+              <div class="checkbox-stack">
+                <label><input type="checkbox" name="timeWindow" value="morning" checked /> Mattina (06:00 – 11:59)</label>
+                <label><input type="checkbox" name="timeWindow" value="afternoon" checked /> Pomeriggio (12:00 – 17:59)</label>
+                <label><input type="checkbox" name="timeWindow" value="evening" checked /> Sera (18:00 – 23:59)</label>
+                <label><input type="checkbox" name="timeWindow" value="night" checked /> Notte (00:00 – 05:59)</label>
+              </div>
+            </div>
+            <div class="filter-block">
+              <div class="filter-row-head">
+                <h3>Prezzo massimo</h3>
+                <span id="maxPriceValue" class="mono-val">€ 1500</span>
+              </div>
+              <input type="range" id="maxPriceRange" min="50" max="1500" step="10" value="1500" />
+            </div>
+            <div class="filter-block">
+              <h3>Compagnie aeree</h3>
+              <div id="airlinesFilterList" class="checkbox-stack"></div>
+            </div>
+            <div class="filter-block">
+              <h3>Fonte dati</h3>
+              <div id="sourcesFilterList" class="checkbox-stack"></div>
+            </div>
+          </aside>
+
+          <div class="results-main">
+            <div class="results-toolbar">
+              <div class="results-summary">
+                <span id="resultsCountText">0 voli trovati</span>
+                <span id="routeSummaryText" class="muted-text"></span>
+              </div>
+              <div class="sort-tabs" role="tablist" aria-label="Ordina voli">
+                <button type="button" class="sort-tab active" data-sort="price">Miglior prezzo</button>
+                <button type="button" class="sort-tab" data-sort="duration">Più veloce</button>
+                <button type="button" class="sort-tab" data-sort="departure">Partenza presto</button>
+                <button type="button" class="sort-tab" data-sort="arrival">Arrivo presto</button>
+              </div>
             </div>
 
-            <button type="button" id="swapAirportsBtn" class="swap-btn" aria-label="Scambia partenza e destinazione" title="Scambia aeroporti">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M8 3 4 7l4 4"/>
-                <path d="M4 7h16"/>
-                <path d="m16 21 4-4-4-4"/>
-                <path d="M20 17H4"/>
-              </svg>
-            </button>
-
-            <div class="field-group autocomplete-wrapper">
-              <label for="destinationInput">Destinazione</label>
-              <input
-                type="text"
-                id="destinationInput"
-                name="destination"
-                placeholder="Città o codice IATA (es. Londra, LHR)"
-                value="Londra (LHR)"
-                data-iata="LHR"
-                required
-              />
-              <ul id="destinationSuggestions" class="suggestions-list" role="listbox" hidden></ul>
+            <div id="loadingState" class="loading-state" hidden>
+              <div class="spinner" aria-hidden="true"></div>
+              <p>Ricerca orari e tariffe in corso...</p>
             </div>
-
-            <div class="field-group">
-              <label for="departureDateInput">Andata</label>
-              <input type="date" id="departureDateInput" name="departureDate" required />
-            </div>
-
-            <div class="field-group" id="returnDateGroup">
-              <label for="returnDateInput">Ritorno</label>
-              <input type="date" id="returnDateInput" name="returnDate" />
-            </div>
-
-            <div class="search-submit-wrap">
-              <button type="submit" id="searchSubmitBtn" class="btn-primary">
-                <span class="btn-label">Cerca voli</span>
-              </button>
-            </div>
+            <div id="errorState" class="error-state" hidden></div>
+            <div id="flightsList" class="flights-list"></div>
           </div>
-
-          <div id="recentSearchesBar" class="recent-searches" hidden>
-            <span class="recent-label">Ricerche recenti:</span>
-            <div id="recentSearchesList" class="recent-chips"></div>
-          </div>
-        </form>
-      </div>
+        </div>
+      </section>
     </section>
 
-    <section id="resultsSection" class="results-section container" hidden>
-      <!-- Meta-search quick jump bar -->
-      <div class="metasearch-bar">
-        <div class="metasearch-copy">
-          <strong>Confronto diretto multi-sito</strong>
-          <span>Apri la stessa ricerca precompilata sui principali motori esterni per verificare tariffe OTA e compagnie:</span>
+    <!-- ==================== TAB 2: HOTEL ==================== -->
+    <section id="tab-hotels" class="tab-panel" hidden>
+      <div class="hero-section">
+        <div class="container">
+          <div class="hero-copy">
+            <h1>Hotel e alloggi</h1>
+            <p>Trova la struttura ideale per le tue date e confronta subito i prezzi su Booking, Airbnb, Hotels.com ed Expedia.</p>
+          </div>
+
+          <form id="hotelSearchForm" class="search-card" autocomplete="off">
+            <div class="hotel-fields-grid">
+              <div class="field-group autocomplete-wrapper">
+                <label for="hotelCityInput">Destinazione</label>
+                <input type="text" id="hotelCityInput" placeholder="Città o IATA (es. Londra, LHR)" value="Londra (LHR)" data-iata="LHR" required />
+                <ul id="hotelCitySuggestions" class="suggestions-list" role="listbox" hidden></ul>
+              </div>
+              <div class="field-group">
+                <label for="hotelCheckInInput">Check-in</label>
+                <input type="date" id="hotelCheckInInput" required />
+              </div>
+              <div class="field-group">
+                <label for="hotelCheckOutInput">Check-out</label>
+                <input type="date" id="hotelCheckOutInput" required />
+              </div>
+              <div class="field-group">
+                <label for="hotelGuestsInput">Ospiti</label>
+                <select id="hotelGuestsInput" class="field-select">
+                  <option value="1">1 ospite</option>
+                  <option value="2" selected>2 ospiti</option>
+                  <option value="3">3 ospiti</option>
+                  <option value="4">4 ospiti</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label for="hotelRoomsInput">Camere</label>
+                <select id="hotelRoomsInput" class="field-select">
+                  <option value="1" selected>1 camera</option>
+                  <option value="2">2 camere</option>
+                  <option value="3">3 camere</option>
+                </select>
+              </div>
+              <div class="search-submit-wrap">
+                <button type="submit" id="hotelSearchBtn" class="btn-primary">Cerca hotel</button>
+              </div>
+            </div>
+          </form>
         </div>
-        <div id="metaLinksContainer" class="metasearch-links"></div>
       </div>
 
-      <div id="demoNoticeBanner" class="notice-banner" hidden>
-        <div class="notice-content">
-          <strong>Modalità Demo attiva</strong> — Nessuna chiave API configurata sul server Cloudflare. I voli mostrati sono simulazioni realistiche per testare l'interfaccia, mentre i link ai meta-motori qui sopra aprono ricerche reali.
+      <section id="hotelResultsSection" class="results-section container" hidden>
+        <div class="metasearch-bar">
+          <div class="metasearch-copy">
+            <strong>Confronto hotel multi-portale</strong>
+            <span>Controlla la disponibilità reale della stessa ricerca su:</span>
+          </div>
+          <div id="hotelMetaLinks" class="metasearch-links"></div>
         </div>
-        <button type="button" id="bannerConfigBtn" class="btn-outline btn-sm">Collega API gratuite</button>
+
+        <div class="results-layout">
+          <aside class="filters-panel" aria-label="Filtri hotel">
+            <div class="filters-header">
+              <h2>Filtri Hotel</h2>
+              <button type="button" id="resetHotelFiltersBtn" class="btn-text">Ripristina</button>
+            </div>
+            <div class="filter-block">
+              <h3>Categoria minima</h3>
+              <div class="checkbox-stack">
+                <label><input type="radio" name="hotelStars" value="0" checked /> Tutte</label>
+                <label><input type="radio" name="hotelStars" value="3" /> 3+ stelle</label>
+                <label><input type="radio" name="hotelStars" value="4" /> 4+ stelle</label>
+                <label><input type="radio" name="hotelStars" value="5" /> 5 stelle</label>
+              </div>
+            </div>
+            <div class="filter-block">
+              <h3>Servizi</h3>
+              <div class="checkbox-stack">
+                <label><input type="checkbox" id="hotelBreakfastOnly" /> Colazione inclusa</label>
+                <label><input type="checkbox" id="hotelFreeCancelOnly" /> Cancellazione gratuita</label>
+              </div>
+            </div>
+            <div class="filter-block">
+              <div class="filter-row-head">
+                <h3>Budget max / notte</h3>
+                <span id="hotelMaxPriceVal" class="mono-val">€ 400</span>
+              </div>
+              <input type="range" id="hotelMaxPriceRange" min="40" max="500" step="10" value="400" />
+            </div>
+          </aside>
+
+          <div class="results-main">
+            <div class="results-toolbar">
+              <div class="results-summary">
+                <span id="hotelCountText">0 strutture trovate</span>
+                <span id="hotelSummaryText" class="muted-text"></span>
+              </div>
+              <div class="sort-tabs" role="tablist" aria-label="Ordina hotel">
+                <button type="button" class="hotel-sort-tab active" data-sort="price">Prezzo più basso</button>
+                <button type="button" class="hotel-sort-tab" data-sort="rating">Valutazione top</button>
+                <button type="button" class="hotel-sort-tab" data-sort="distance">Vicino al centro</button>
+              </div>
+            </div>
+
+            <div id="hotelLoadingState" class="loading-state" hidden>
+              <div class="spinner" aria-hidden="true"></div>
+              <p>Ricerca hotel e tariffe in corso...</p>
+            </div>
+            <div id="hotelsList" class="flights-list"></div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ==================== TAB 3: ATTRAZIONI & ATTIVITÀ ==================== -->
+    <section id="tab-activities" class="tab-panel" hidden>
+      <div class="hero-section">
+        <div class="container">
+          <div class="hero-copy">
+            <h1>Attrazioni, tour e attività</h1>
+            <p>Scopri musei, esperienze gastronomiche e biglietti salta-fila da aggiungere direttamente ai giorni del tuo itinerario.</p>
+          </div>
+
+          <form id="activitySearchForm" class="search-card" autocomplete="off">
+            <div class="activity-fields-grid">
+              <div class="field-group autocomplete-wrapper">
+                <label for="activityCityInput">Città o destinazione</label>
+                <input type="text" id="activityCityInput" placeholder="Città o IATA (es. Londra, LHR)" value="Londra (LHR)" data-iata="LHR" required />
+                <ul id="activityCitySuggestions" class="suggestions-list" role="listbox" hidden></ul>
+              </div>
+              <div class="field-group">
+                <label for="activityCategoryInput">Categoria</label>
+                <select id="activityCategoryInput" class="field-select">
+                  <option value="all" selected>Tutte le categorie</option>
+                  <option value="Musei & Cultura">Musei &amp; Cultura</option>
+                  <option value="Tour guidati">Tour guidati</option>
+                  <option value="Gastronomia">Gastronomia</option>
+                  <option value="Biglietti salta-fila">Biglietti salta-fila</option>
+                  <option value="Natura & Avventura">Natura &amp; Avventura</option>
+                </select>
+              </div>
+              <div class="search-submit-wrap">
+                <button type="submit" id="activitySearchBtn" class="btn-primary">Esplora attività</button>
+              </div>
+            </div>
+          </form>
+        </div>
       </div>
 
-      <div class="results-layout">
-        <!-- Sidebar Filters -->
-        <aside class="filters-panel" aria-label="Filtri risultati">
-          <div class="filters-header">
-            <h2>Filtri</h2>
-            <button type="button" id="resetFiltersBtn" class="btn-text">Ripristina</button>
+      <section id="activityResultsSection" class="results-section container" hidden>
+        <div class="metasearch-bar">
+          <div class="metasearch-copy">
+            <strong>Prenota biglietti ed esperienze</strong>
+            <span>Confronta prezzi e disponibilità sui principali portali di attività:</span>
           </div>
+          <div id="activityMetaLinks" class="metasearch-links"></div>
+        </div>
 
-          <div class="filter-block">
-            <h3>Scali</h3>
-            <div class="checkbox-stack">
-              <label><input type="radio" name="stopsFilter" value="all" checked /> Qualsiasi</label>
-              <label><input type="radio" name="stopsFilter" value="0" /> Solo diretti</label>
-              <label><input type="radio" name="stopsFilter" value="1" /> Massimo 1 scalo</label>
+        <div class="results-toolbar">
+          <div class="results-summary">
+            <span id="activityCountText">0 attività trovate</span>
+            <span id="activitySummaryText" class="muted-text"></span>
+          </div>
+        </div>
+
+        <div id="activityLoadingState" class="loading-state" hidden>
+          <div class="spinner" aria-hidden="true"></div>
+          <p>Caricamento attrazioni e tour...</p>
+        </div>
+
+        <div id="activitiesGrid" class="activities-grid"></div>
+      </section>
+    </section>
+
+    <!-- ==================== TAB 4: IL MIO VIAGGIO (ITINERARIO) ==================== -->
+    <section id="tab-itinerary" class="tab-panel" hidden>
+      <div class="container itinerary-container">
+        <div class="itinerary-header-bar">
+          <div>
+            <h1>Il mio Viaggio &amp; Budget</h1>
+            <p class="muted-text">Tutto il tuo itinerario salvato automaticamente nel browser: voli, hotel, attività giorno per giorno e spese.</p>
+          </div>
+          <div class="itinerary-actions">
+            <button type="button" id="copyItineraryBtn" class="btn-outline btn-sm">Copia riepilogo</button>
+            <button type="button" id="printItineraryBtn" class="btn-outline btn-sm">Stampa / PDF</button>
+            <button type="button" id="clearItineraryBtn" class="btn-ghost btn-sm">Svuota viaggio</button>
+          </div>
+        </div>
+
+        <!-- Budget Summary Cards -->
+        <div class="budget-grid">
+          <div class="budget-card">
+            <span class="budget-label">Voli</span>
+            <strong id="budgetFlights" class="budget-value">€ 0</strong>
+          </div>
+          <div class="budget-card">
+            <span class="budget-label">Hotel</span>
+            <strong id="budgetHotels" class="budget-value">€ 0</strong>
+          </div>
+          <div class="budget-card">
+            <span class="budget-label">Attrazioni &amp; Attività</span>
+            <strong id="budgetActivities" class="budget-value">€ 0</strong>
+          </div>
+          <div class="budget-card total">
+            <span class="budget-label">Budget Totale Stimato</span>
+            <strong id="budgetTotal" class="budget-value">€ 0</strong>
+          </div>
+        </div>
+
+        <!-- Selected Flight & Hotel -->
+        <div class="trip-selections-grid">
+          <div class="selection-box">
+            <div class="selection-box-head">
+              <h2>Volo selezionato</h2>
+              <button type="button" class="btn-text" data-jump-tab="flights">Cambia volo</button>
             </div>
+            <div id="selectedFlightSlot" class="selection-slot"></div>
           </div>
 
-          <div class="filter-block">
-            <h3>Fascia oraria partenza</h3>
-            <div class="checkbox-stack">
-              <label><input type="checkbox" name="timeWindow" value="morning" checked /> Mattina (06:00 – 11:59)</label>
-              <label><input type="checkbox" name="timeWindow" value="afternoon" checked /> Pomeriggio (12:00 – 17:59)</label>
-              <label><input type="checkbox" name="timeWindow" value="evening" checked /> Sera (18:00 – 23:59)</label>
-              <label><input type="checkbox" name="timeWindow" value="night" checked /> Notte (00:00 – 05:59)</label>
+          <div class="selection-box">
+            <div class="selection-box-head">
+              <h2>Alloggio selezionato</h2>
+              <button type="button" class="btn-text" data-jump-tab="hotels">Cambia hotel</button>
             </div>
+            <div id="selectedHotelSlot" class="selection-slot"></div>
           </div>
+        </div>
 
-          <div class="filter-block">
-            <div class="filter-row-head">
-              <h3>Prezzo massimo</h3>
-              <span id="maxPriceValue" class="mono-val">€ 1000</span>
-            </div>
-            <input type="range" id="maxPriceRange" min="50" max="1500" step="10" value="1500" />
+        <!-- Day-by-Day Planner -->
+        <div class="day-planner-section">
+          <div class="day-planner-head">
+            <h2>Programma giorno per giorno</h2>
+            <button type="button" id="addDayBtn" class="btn-outline btn-sm">+ Aggiungi giorno</button>
           </div>
-
-          <div class="filter-block">
-            <h3>Compagnie aeree</h3>
-            <div id="airlinesFilterList" class="checkbox-stack"></div>
-          </div>
-
-          <div class="filter-block">
-            <h3>Fonte dati</h3>
-            <div id="sourcesFilterList" class="checkbox-stack"></div>
-          </div>
-        </aside>
-
-        <!-- Results Main Column -->
-        <div class="results-main">
-          <div class="results-toolbar">
-            <div class="results-summary">
-              <span id="resultsCountText">0 voli trovati</span>
-              <span id="routeSummaryText" class="muted-text"></span>
-            </div>
-
-            <div class="sort-tabs" role="tablist" aria-label="Ordina risultati">
-              <button type="button" class="sort-tab active" data-sort="price">Miglior prezzo</button>
-              <button type="button" class="sort-tab" data-sort="duration">Più veloce</button>
-              <button type="button" class="sort-tab" data-sort="departure">Partenza presto</button>
-              <button type="button" class="sort-tab" data-sort="arrival">Arrivo presto</button>
-            </div>
-          </div>
-
-          <div id="loadingState" class="loading-state" hidden>
-            <div class="spinner" aria-hidden="true"></div>
-            <p>Ricerca orari e tariffe in corso su tutti i provider configurati...</p>
-          </div>
-
-          <div id="errorState" class="error-state" hidden></div>
-
-          <div id="flightsList" class="flights-list"></div>
+          <div id="daysContainer" class="days-grid"></div>
         </div>
       </div>
     </section>
@@ -238,34 +453,31 @@
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <p>VoloRadar — Deploy automatico su Cloudflare Pages &amp; GitHub.</p>
-      <p class="muted-text">I prezzi reali vengono recuperati tramite API ufficiali (Amadeus, Duffel, SerpApi) configurate lato server.</p>
+      <p>VoloRadar Trip Planner — Versionato su GitHub &amp; deploy automatico su Cloudflare.</p>
+      <p class="muted-text">Dati salvati localmente nel browser senza bisogno di account.</p>
     </div>
   </footer>
 
-  <!-- API Config Modal -->
   <dialog id="apiModal" class="modal-dialog" aria-labelledby="apiModalTitle">
     <div class="modal-box">
       <div class="modal-header">
-        <h2 id="apiModalTitle">Configurazione API Voli su Cloudflare Pages</h2>
+        <h2 id="apiModalTitle">Configurazione API su Cloudflare</h2>
         <button type="button" id="closeApiModalBtn" class="btn-icon" aria-label="Chiudi">&times;</button>
       </div>
       <div class="modal-body">
-        <p>Per sicurezza, le chiavi API non vengono mai salvate nel browser. VoloRadar utilizza <strong>Cloudflare Pages Functions</strong> (<code>/api/search</code>) per interrogare i provider lato server.</p>
+        <p>Le chiavi API sono gestite lato server tramite Cloudflare Worker (<code>/api/search</code>, <code>/api/hotels</code>).</p>
         <div class="api-provider-list">
           <div class="api-provider-item">
-            <strong>1. Amadeus Self-Service (Consigliata — Free Tier)</strong>
-            <p>Offre dati reali su orari, scali e tariffe. Aggiungi in Cloudflare Pages → <em>Settings → Environment variables</em>:</p>
-            <code>AMADEUS_CLIENT_ID</code>, <code>AMADEUS_CLIENT_SECRET</code>, <code>AMADEUS_ENV=test</code> (oppure <code>production</code>)
+            <strong>1. Amadeus Self-Service (Voli + Hotel)</strong>
+            <p>Aggiungi in Cloudflare → <em>Settings → Variables and Secrets</em>:</p>
+            <code>AMADEUS_CLIENT_ID</code>, <code>AMADEUS_CLIENT_SECRET</code>, <code>AMADEUS_ENV=test</code>
           </div>
           <div class="api-provider-item">
-            <strong>2. Duffel API (Gratuita in modalità test/ricerca)</strong>
-            <p>Ottima copertura compagnie europee e intercontinentali:</p>
+            <strong>2. Duffel API (Voli)</strong>
             <code>DUFFEL_API_TOKEN</code>
           </div>
           <div class="api-provider-item">
             <strong>3. SerpApi (Google Flights)</strong>
-            <p>Opzionale, per includere risultati estratti da Google Flights:</p>
             <code>SERPAPI_KEY</code>
           </div>
         </div>

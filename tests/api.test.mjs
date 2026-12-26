@@ -42,9 +42,31 @@ async function runTests() {
     assert.ok(searchJson.flights[i].price >= searchJson.flights[i - 1].price);
   }
 
-  // 5. Worker entrypoint routing (/api/search + static ASSETS)
+  // 5. Worker entrypoint routing (/api/search, /api/hotels, /api/activities + static ASSETS)
   const workerApiRes = await worker.fetch(new Request('https://example.com/api/search?status=1'), {}, {});
   assert.equal(workerApiRes.status, 200);
+
+  const hotelsRes = await worker.fetch(
+    new Request('https://example.com/api/hotels?cityCode=LHR&cityName=Londra&checkIn=2027-02-10&checkOut=2027-02-14&guests=2&rooms=1'),
+    {},
+    {}
+  );
+  assert.equal(hotelsRes.status, 200);
+  const hotelsJson = await hotelsRes.json();
+  assert.equal(hotelsJson.ok, true);
+  assert.ok(hotelsJson.hotels.length >= 6, 'Should return hotels');
+  assert.equal(hotelsJson.hotels[0].nights, 4);
+
+  const actsRes = await worker.fetch(
+    new Request('https://example.com/api/activities?cityCode=LHR&cityName=Londra'),
+    {},
+    {}
+  );
+  assert.equal(actsRes.status, 200);
+  const actsJson = await actsRes.json();
+  assert.equal(actsJson.ok, true);
+  assert.ok(actsJson.activities.length >= 5, 'Should return curated London activities');
+
   const workerStaticRes = await worker.fetch(
     new Request('https://example.com/'),
     { ASSETS: { fetch: async () => new Response('<html></html>', { status: 200 }) } },
