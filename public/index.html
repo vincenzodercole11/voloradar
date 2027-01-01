@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/styles.css?v=20270102c" />
+  <link rel="stylesheet" href="./css/styles.css?v=20270102d" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230284C7'/%3E%3Cpath d='M24 10.5L18.2 13.4L11.5 7.5L9.5 8.5L14.2 15.4L9.2 17.9L6.8 16.5L5.3 17.3L8.2 20.5L9.4 23.8L11 23L11.4 20.2L16.5 17.7L18.8 24.5L20.8 23.5L19.8 16L25.4 13.2C26.2 12.8 26.5 11.8 26.1 11C25.7 10.3 24.8 10.1 24 10.5Z' fill='white'/%3E%3C/svg%3E" />
 </head>
 <body>
@@ -163,11 +163,16 @@
       </div>
 
       <section id="resultsSection" class="results-section container" hidden>
-        <div class="metasearch-bar">
-          <div class="metasearch-copy">
-            <strong>Confronto voli multi-sito</strong>
-            <span>Apri la stessa ricerca precompilata sui principali motori esterni:</span>
+        <div id="compactSearchBar" class="compact-search-bar">
+          <div class="compact-search-info">
+            <strong id="compactRouteText">ROM → PAR</strong>
+            <span id="compactMetaText" class="muted-text">15 Feb - 18 Feb · 1 adulto</span>
           </div>
+          <button type="button" id="editSearchBtn" class="btn-outline btn-sm">Modifica ✎</button>
+        </div>
+
+        <div class="metasearch-bar">
+          <span class="metasearch-label">Confronta:</span>
           <div id="metaLinksContainer" class="metasearch-links"></div>
         </div>
 
@@ -178,10 +183,13 @@
         </div>
 
         <div class="results-layout">
-          <aside class="filters-panel" aria-label="Filtri voli">
+          <aside id="flightsFiltersPanel" class="filters-panel" aria-label="Filtri voli">
             <div class="filters-header">
               <h2>Filtri</h2>
-              <button type="button" id="resetFiltersBtn" class="btn-text">Ripristina</button>
+              <div class="filters-header-actions">
+                <button type="button" id="resetFiltersBtn" class="btn-text">Ripristina</button>
+                <button type="button" id="closeFiltersBtn" class="btn-outline btn-sm mobile-only-btn">Fatto</button>
+              </div>
             </div>
             <div class="filter-block">
               <h3>Scali</h3>
@@ -223,11 +231,14 @@
                 <span id="resultsCountText">0 voli trovati</span>
                 <span id="routeSummaryText" class="muted-text"></span>
               </div>
-              <div class="sort-tabs" role="tablist" aria-label="Ordina voli">
-                <button type="button" class="sort-tab active" data-sort="price">Miglior prezzo</button>
-                <button type="button" class="sort-tab" data-sort="duration">Più veloce</button>
-                <button type="button" class="sort-tab" data-sort="departure">Partenza presto</button>
-                <button type="button" class="sort-tab" data-sort="arrival">Arrivo presto</button>
+              <div class="results-toolbar-controls">
+                <button type="button" id="toggleFiltersBtn" class="btn-outline btn-sm mobile-only-btn">⚙ Filtri</button>
+                <div class="sort-tabs" role="tablist" aria-label="Ordina voli">
+                  <button type="button" class="sort-tab active" data-sort="price">Miglior prezzo</button>
+                  <button type="button" class="sort-tab" data-sort="duration">Più veloce</button>
+                  <button type="button" class="sort-tab" data-sort="departure">Partenza presto</button>
+                  <button type="button" class="sort-tab" data-sort="arrival">Arrivo presto</button>
+                </div>
               </div>
             </div>
 

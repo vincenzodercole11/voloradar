@@ -1,4 +1,4 @@
-import { findAirports, extractIata } from './airports.js?v=20270102c';
+import { findAirports, extractIata } from './airports.js?v=20270102d';
 import {
   searchFlightsLocal,
   searchHotelsLocal,
@@ -6,7 +6,7 @@ import {
   searchFlightsWithFallback,
   searchHotelsWithFallback,
   searchActivitiesWithFallback
-} from './travelEngine.js?v=20270102c';
+} from './travelEngine.js?v=20270102d';
 import {
   initSupabase,
   getSupabaseStatus,
@@ -216,6 +216,18 @@ document.querySelectorAll('.quick-route-chip').forEach((chip) => {
       formEl.requestSubmit();
     }
   });
+});
+
+document.getElementById('editSearchBtn')?.addEventListener('click', () => {
+  document.getElementById('tab-flights')?.classList.toggle('search-expanded');
+});
+
+document.getElementById('toggleFiltersBtn')?.addEventListener('click', () => {
+  document.getElementById('flightsFiltersPanel')?.classList.toggle('open');
+});
+
+document.getElementById('closeFiltersBtn')?.addEventListener('click', () => {
+  document.getElementById('flightsFiltersPanel')?.classList.remove('open');
 });
 
 // ==================== DATES & AUTOCOMPLETE ====================
@@ -690,6 +702,19 @@ async function handleFlightSearch(e) {
     .map((l) => `<a class="meta-pill-link" href="${l.url}" target="_blank" rel="noopener noreferrer">${l.name} ↗</a>`)
     .join('');
   saveRecentSearch(query);
+
+  const flightsTab = document.getElementById('tab-flights');
+  const compactRouteText = document.getElementById('compactRouteText');
+  const compactMetaText = document.getElementById('compactMetaText');
+  if (flightsTab) {
+    flightsTab.classList.add('has-results');
+    flightsTab.classList.remove('search-expanded');
+  }
+  if (compactRouteText) compactRouteText.textContent = `${origin} → ${destination}`;
+  if (compactMetaText) {
+    const kidsText = Number(children) > 0 ? `, ${children} bamb.` : '';
+    compactMetaText.textContent = `${departureDate}${returnDate ? ` / ${returnDate}` : ''} · ${passengers} ad.${kidsText}`;
+  }
 
   resultsSection.hidden = false;
   loadingState.hidden = false;
