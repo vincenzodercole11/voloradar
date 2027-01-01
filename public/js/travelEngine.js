@@ -235,8 +235,9 @@ export function searchActivitiesLocal({ cityCode, cityName }) {
 }
 
 async function callRouteStackProxy(supabaseStatus, action, params) {
-  const url = supabaseStatus?.url;
-  const anonKey = supabaseStatus?.anonKey;
+  const envCfg = (typeof window !== 'undefined' && window.__VOLORADAR_ENV__) || {};
+  const url = (supabaseStatus?.url || envCfg.SUPABASE_URL || '').trim();
+  const anonKey = (supabaseStatus?.anonKey || envCfg.SUPABASE_ANON_KEY || '').trim();
   if (!url || !anonKey) return null;
 
   const controller = new AbortController();
