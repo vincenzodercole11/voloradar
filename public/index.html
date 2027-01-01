@@ -24,11 +24,22 @@
       </a>
 
       <nav class="main-nav" aria-label="Sezioni Trip Planner">
-        <button type="button" class="nav-tab active" data-tab="flights">Voli</button>
-        <button type="button" class="nav-tab" data-tab="hotels">Hotel</button>
-        <button type="button" class="nav-tab" data-tab="activities">Attrazioni</button>
+        <button type="button" class="nav-tab active" data-tab="flights" aria-current="page">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>
+          <span>Voli</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="hotels">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7v11m0-4h18m0 4v-8a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2m4-4V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2"/></svg>
+          <span>Hotel</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="activities">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+          <span>Attrazioni</span>
+        </button>
         <button type="button" class="nav-tab" data-tab="itinerary">
-          Il mio Viaggio <span id="tripBadge" class="trip-badge">0</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="6" y="7" width="12" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/></svg>
+          <span>Viaggio</span>
+          <span id="tripBadge" class="trip-badge">0</span>
         </button>
       </nav>
 
@@ -49,7 +60,14 @@
         <div class="container">
           <div class="hero-copy">
             <h1>Pianifica il tuo viaggio completo</h1>
-            <p>Confronta voli, hotel e attrazioni su più fonti ufficiali e organizza l'itinerario giorno per giorno senza registrarti.</p>
+            <p>Voli, hotel e attrazioni live in un'unica vista: confronta i prezzi e costruisci l'itinerario giorno per giorno.</p>
+            <div class="quick-routes" aria-label="Tratte popolari">
+              <span class="quick-routes-label">Tratte rapide:</span>
+              <button type="button" class="quick-route-chip" data-origin="Roma (ROM)" data-origin-iata="ROM" data-dest="Parigi (PAR)" data-dest-iata="PAR">Roma → Parigi</button>
+              <button type="button" class="quick-route-chip" data-origin="Milano (MIL)" data-origin-iata="MIL" data-dest="Londra (LON)" data-dest-iata="LON">Milano → Londra</button>
+              <button type="button" class="quick-route-chip" data-origin="Roma (ROM)" data-origin-iata="ROM" data-dest="New York (NYC)" data-dest-iata="NYC">Roma → New York</button>
+              <button type="button" class="quick-route-chip" data-origin="Napoli (NAP)" data-origin-iata="NAP" data-dest="Barcellona (BCN)" data-dest-iata="BCN">Napoli → Barcellona</button>
+            </div>
           </div>
 
           <form id="searchForm" class="search-card" autocomplete="off">
@@ -104,11 +122,11 @@
             <div class="search-fields-grid">
               <div class="field-group autocomplete-wrapper">
                 <label for="originInput">Partenza</label>
-                <input type="text" id="originInput" name="origin" placeholder="Città o IATA (es. Roma, FCO)" value="Roma (FCO)" data-iata="FCO" required />
+                <input type="text" id="originInput" name="origin" placeholder="Città o IATA (es. Roma, MIL)" value="Roma (ROM)" data-iata="ROM" required />
                 <ul id="originSuggestions" class="suggestions-list" role="listbox" hidden></ul>
               </div>
 
-              <button type="button" id="swapAirportsBtn" class="swap-btn" aria-label="Scambia partenza e destinazione" title="Scambia aeroporti">
+              <button type="button" id="swapAirportsBtn" class="swap-btn" aria-label="Scambia partenza e destinazione" title="Scambia città o aeroporti">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>
                 </svg>
@@ -116,7 +134,7 @@
 
               <div class="field-group autocomplete-wrapper">
                 <label for="destinationInput">Destinazione</label>
-                <input type="text" id="destinationInput" name="destination" placeholder="Città o IATA (es. Londra, LHR)" value="Londra (LHR)" data-iata="LHR" required />
+                <input type="text" id="destinationInput" name="destination" placeholder="Città o IATA (es. Parigi, LON)" value="Parigi (PAR)" data-iata="PAR" required />
                 <ul id="destinationSuggestions" class="suggestions-list" role="listbox" hidden></ul>
               </div>
 

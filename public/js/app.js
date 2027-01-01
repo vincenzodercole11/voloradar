@@ -182,7 +182,15 @@ const sbAnonKeyInput = document.getElementById('sbAnonKeyInput');
 
 // ==================== NAVIGATION ====================
 function switchTab(tabId) {
-  navTabs.forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === tabId));
+  navTabs.forEach((btn) => {
+    const isActive = btn.dataset.tab === tabId;
+    btn.classList.toggle('active', isActive);
+    if (isActive) {
+      btn.setAttribute('aria-current', 'page');
+    } else {
+      btn.removeAttribute('aria-current');
+    }
+  });
   tabPanels.forEach((panel) => {
     const active = panel.id === `tab-${tabId}`;
     panel.hidden = !active;
@@ -193,6 +201,21 @@ function switchTab(tabId) {
 navTabs.forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
 document.querySelectorAll('[data-jump-tab]').forEach((btn) => {
   btn.addEventListener('click', () => switchTab(btn.dataset.jumpTab));
+});
+
+document.querySelectorAll('.quick-route-chip').forEach((chip) => {
+  chip.addEventListener('click', () => {
+    const originEl = document.getElementById('originInput');
+    const destEl = document.getElementById('destinationInput');
+    const formEl = document.getElementById('searchForm');
+    if (originEl && destEl && formEl) {
+      originEl.value = chip.dataset.origin || '';
+      originEl.dataset.iata = chip.dataset.originIata || '';
+      destEl.value = chip.dataset.dest || '';
+      destEl.dataset.iata = chip.dataset.destIata || '';
+      formEl.requestSubmit();
+    }
+  });
 });
 
 // ==================== DATES & AUTOCOMPLETE ====================

@@ -49,7 +49,9 @@ body {
 
 /* Header & Navigation */
 .site-header {
-  background: var(--surface);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--border);
   position: sticky;
   top: 0;
@@ -86,6 +88,7 @@ body {
   border-radius: 10px;
   background: var(--primary);
   color: #fff;
+  box-shadow: 0 4px 12px rgba(2, 132, 199, 0.25);
 }
 
 .main-nav {
@@ -94,7 +97,7 @@ body {
   gap: 4px;
   background: var(--surface-subtle);
   padding: 4px;
-  border-radius: 10px;
+  border-radius: 12px;
   border: 1px solid var(--border);
 }
 
@@ -102,7 +105,7 @@ body {
   border: none;
   background: transparent;
   padding: 7px 14px;
-  border-radius: 7px;
+  border-radius: 8px;
   font-size: 0.86rem;
   font-weight: 700;
   color: var(--text-muted);
@@ -115,7 +118,8 @@ body {
   color: var(--text);
 }
 
-.nav-tab.active {
+.nav-tab.active,
+.nav-tab[aria-current="page"] {
   background: var(--surface);
   color: var(--primary);
   box-shadow: var(--shadow-sm);
@@ -1482,4 +1486,142 @@ input[type='range'] {
     display: none !important;
   }
   body { background: #fff; }
+}
+
+/* ==================== SPA UI/UX POLISH ==================== */
+.hero-section {
+  background: radial-gradient(circle at 85% 0%, rgba(14, 165, 233, 0.1) 0%, transparent 50%),
+    linear-gradient(180deg, #ffffff 0%, var(--bg) 100%);
+}
+
+.search-card {
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
+  border-radius: 20px;
+}
+
+.quick-routes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.quick-routes-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-soft);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.quick-route-chip {
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 6px 13px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
+.quick-route-chip:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-soft);
+  transform: translateY(-1px);
+}
+
+.swap-btn:hover svg {
+  transform: rotate(180deg);
+  transition: transform 0.25s ease;
+}
+
+.flight-card,
+.hotel-card,
+.activity-card {
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.flight-card:hover,
+.hotel-card:hover,
+.activity-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+  border-color: #bae6fd;
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+@keyframes tabFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tab-panel.active {
+  animation: tabFadeIn 0.18s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-panel.active,
+  .flight-card,
+  .hotel-card,
+  .activity-card,
+  .quick-route-chip,
+  .swap-btn:hover svg {
+    animation: none;
+    transition: none;
+    transform: none;
+  }
+}
+
+/* Mobile App-like Bottom Tab Bar */
+@media (max-width: 720px) {
+  main {
+    padding-bottom: 82px;
+  }
+
+  .main-nav {
+    position: fixed;
+    inset-block-end: 0;
+    inset-inline: 0;
+    z-index: 50;
+    border-radius: 0;
+    border: none;
+    border-top: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+    justify-content: space-around;
+    box-shadow: 0 -6px 20px rgba(15, 23, 42, 0.08);
+  }
+
+  .nav-tab {
+    flex: 1;
+    flex-direction: column;
+    gap: 3px;
+    padding: 6px 4px;
+    font-size: 0.72rem;
+    position: relative;
+  }
+
+  .nav-tab .trip-badge {
+    position: absolute;
+    top: 2px;
+    right: 16%;
+    min-width: 17px;
+    height: 17px;
+    font-size: 0.66rem;
+  }
 }
