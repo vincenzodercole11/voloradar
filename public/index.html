@@ -84,87 +84,39 @@
                 </label>
               </div>
 
-              <div class="search-meta-controls">
-                <label class="inline-select">
-                  <span>Gruppo</span>
-                  <select id="travelGroupSelect" aria-label="Gruppo di viaggio">
-                    <option value="">Personalizzato</option>
-                  </select>
-                </label>
-
-                <label class="inline-select">
-                  <span>Adulti</span>
-                  <select id="passengersInput" name="passengers" aria-label="Numero adulti">
-                    <option value="1" selected>1 adulto</option>
-                    <option value="2">2 adulti</option>
-                    <option value="3">3 adulti</option>
-                    <option value="4">4 adulti</option>
-                    <option value="5">5 adulti</option>
-                    <option value="6">6 adulti</option>
-                  </select>
-                </label>
-
-                <label class="inline-select">
-                  <span>Bambini</span>
-                  <select id="childrenInput" name="children" aria-label="Numero bambini (0-17 anni)">
-                    <option value="0" selected>0 bambini</option>
-                    <option value="1">1 bambino</option>
-                    <option value="2">2 bambini</option>
-                    <option value="3">3 bambini</option>
-                    <option value="4">4 bambini</option>
-                  </select>
-                </label>
-
-                <label class="inline-select">
-                  <span>Classe</span>
-                  <select id="cabinInput" name="cabin" aria-label="Classe di viaggio">
-                    <option value="ECONOMY" selected>Economy</option>
-                    <option value="PREMIUM_ECONOMY">Premium Economy</option>
-                    <option value="BUSINESS">Business</option>
-                    <option value="FIRST">First</option>
-                  </select>
-                </label>
-
-                <label class="inline-select">
-                  <span>Flessibilità</span>
-                  <select id="flexDaysInput" aria-label="Ricerca flessibile">
-                    <option value="0" selected>Date esatte</option>
-                    <option value="1">± 1 giorno</option>
-                    <option value="3">± 3 giorni</option>
-                  </select>
-                </label>
-
-                <button type="button" id="openCalendarBtn" class="btn-outline btn-sm">📅 Calendario rossi</button>
-              </div>
+              <button type="button" id="travelersTriggerBtn" class="pill-trigger" aria-haspopup="dialog">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                <span id="travelersTriggerLabel">1 adulto · Economy</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
             </div>
 
-            <div class="search-fields-grid">
+            <div class="search-fields-grid search-fields-clean">
               <div class="field-group autocomplete-wrapper">
                 <label for="originInput">Partenza</label>
-                <input type="text" id="originInput" name="origin" placeholder="Città o IATA (es. Roma, MIL)" value="Roma (ROM)" data-iata="ROM" required />
+                <input type="text" id="originInput" name="origin" placeholder="Città o aeroporto" value="Roma (ROM)" data-iata="ROM" required />
                 <ul id="originSuggestions" class="suggestions-list" role="listbox" hidden></ul>
               </div>
 
               <button type="button" id="swapAirportsBtn" class="swap-btn" aria-label="Scambia partenza e destinazione" title="Scambia città o aeroporti">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>
                 </svg>
               </button>
 
               <div class="field-group autocomplete-wrapper">
                 <label for="destinationInput">Destinazione</label>
-                <input type="text" id="destinationInput" name="destination" placeholder="Città o IATA (es. Parigi, LON)" value="Parigi (PAR)" data-iata="PAR" required />
+                <input type="text" id="destinationInput" name="destination" placeholder="Dove vuoi andare?" value="Parigi (PAR)" data-iata="PAR" required />
                 <ul id="destinationSuggestions" class="suggestions-list" role="listbox" hidden></ul>
               </div>
 
               <div class="field-group">
-                <label for="departureDateInput">Andata</label>
-                <input type="date" id="departureDateInput" name="departureDate" required />
-              </div>
-
-              <div class="field-group" id="returnDateGroup">
-                <label for="returnDateInput">Ritorno</label>
-                <input type="date" id="returnDateInput" name="returnDate" />
+                <label>Date e flessibilità</label>
+                <button type="button" id="openCalendarBtn" class="date-trigger-btn">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+                  <span id="dateTriggerLabel">Seleziona date</span>
+                  <span id="dateFlexBadge" class="date-flex-badge" hidden>±1g</span>
+                </button>
               </div>
 
               <div class="search-submit-wrap">
@@ -172,8 +124,14 @@
               </div>
             </div>
 
+            <div hidden>
+              <input type="date" id="departureDateInput" name="departureDate" required />
+              <div id="returnDateGroup"><input type="date" id="returnDateInput" name="returnDate" /></div>
+              <select id="flexDaysInput"><option value="0" selected>0</option><option value="1">1</option><option value="3">3</option></select>
+            </div>
+
             <div id="recentSearchesBar" class="recent-searches" hidden>
-              <span class="recent-label">Ricerche recenti:</span>
+              <span class="recent-label">Recenti:</span>
               <div id="recentSearchesList" class="recent-chips"></div>
             </div>
           </form>
@@ -634,10 +592,66 @@
     </div>
   </dialog>
 
+  <dialog id="travelersDialog" class="modal-dialog" aria-labelledby="travelersDialogTitle">
+    <div class="modal-box cal-modal-box">
+      <div class="modal-header">
+        <h2 id="travelersDialogTitle">Viaggiatori &amp; Classe</h2>
+        <button type="button" id="travelersCloseBtn" class="btn-icon" aria-label="Chiudi">&times;</button>
+      </div>
+      <div class="modal-body travelers-modal-body">
+        <div class="field-group">
+          <label for="travelGroupSelect">Gruppo salvato</label>
+          <select id="travelGroupSelect" class="field-select">
+            <option value="">Personalizzato</option>
+          </select>
+        </div>
+
+        <div class="travelers-grid">
+          <div class="field-group">
+            <label for="passengersInput">Adulti</label>
+            <select id="passengersInput" name="passengers" class="field-select">
+              <option value="1" selected>1 adulto</option>
+              <option value="2">2 adulti</option>
+              <option value="3">3 adulti</option>
+              <option value="4">4 adulti</option>
+              <option value="5">5 adulti</option>
+              <option value="6">6 adulti</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="childrenInput">Bambini (0–17)</label>
+            <select id="childrenInput" name="children" class="field-select">
+              <option value="0" selected>0 bambini</option>
+              <option value="1">1 bambino</option>
+              <option value="2">2 bambini</option>
+              <option value="3">3 bambini</option>
+              <option value="4">4 bambini</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="cabinInput">Classe di viaggio</label>
+          <select id="cabinInput" name="cabin" class="field-select">
+            <option value="ECONOMY" selected>Economy</option>
+            <option value="PREMIUM_ECONOMY">Premium Economy</option>
+            <option value="BUSINESS">Business</option>
+            <option value="FIRST">First</option>
+          </select>
+        </div>
+
+        <div class="travelers-modal-actions">
+          <button type="button" id="manageGroupsBtn" class="btn-outline btn-sm">Gestisci gruppi &amp; partenza default</button>
+          <button type="button" id="travelersConfirmBtn" class="btn-primary">Conferma</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="italianCalendarDialog" class="modal-dialog" aria-labelledby="calDialogTitle">
     <div class="modal-box cal-modal-box">
       <div class="modal-header">
-        <h2 id="calDialogTitle">Calendario Date &amp; Giorni Rossi Italiani</h2>
+        <h2 id="calDialogTitle">Date &amp; Giorni Rossi Italiani</h2>
         <button type="button" id="calCloseBtn" class="btn-icon" aria-label="Chiudi">&times;</button>
       </div>
       <div class="modal-body">
@@ -664,7 +678,7 @@
     </div>
   </dialog>
 
-  <script src="./js/env.js?v=20270102g"></script>
-  <script type="module" src="./js/app.js?v=20270102g"></script>
+  <script src="./js/env.js?v=20270102h"></script>
+  <script type="module" src="./js/app.js?v=20270102h"></script>
 </body>
 </html>

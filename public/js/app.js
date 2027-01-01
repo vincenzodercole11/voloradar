@@ -1,4 +1,4 @@
-import { findAirports, extractIata } from './airports.js?v=20270102g';
+import { findAirports, extractIata } from './airports.js?v=20270102h';
 import {
   searchFlightsLocal,
   searchHotelsLocal,
@@ -6,7 +6,7 @@ import {
   searchFlightsWithFallback,
   searchHotelsWithFallback,
   searchActivitiesWithFallback
-} from './travelEngine.js?v=20270102g';
+} from './travelEngine.js?v=20270102h';
 import {
   initSupabase,
   getSupabaseStatus,
@@ -20,8 +20,8 @@ import {
   deleteTripFromCloud,
   fetchTravelerProfile,
   saveTravelerProfile
-} from './supabaseClient.js?v=20270102g';
-import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102g';
+} from './supabaseClient.js?v=20270102h';
+import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102h';
 
 const RECENT_KEY = 'voloradar_recent_searches_v1';
 const TRIP_KEY = 'voloradar_trip_v1';
@@ -1681,6 +1681,42 @@ const calController = createItalianCalendarController({
   closeBtn: document.getElementById('calCloseBtn')
 });
 
+const MONTHS_SHORT_IT = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'];
+
+function formatShortDateIt(iso) {
+  if (!iso) return '—';
+  const [y, m, d] = iso.split('-').map(Number);
+  if (!y || !m || !d) return iso;
+  return `${d} ${MONTHS_SHORT_IT[m - 1]}`;
+}
+
+function updateSearchTriggerLabels() {
+  const dateLabelEl = document.getElementById('dateTriggerLabel');
+  const flexBadgeEl = document.getElementById('dateFlexBadge');
+  const travelersLabelEl = document.getElementById('travelersTriggerLabel');
+  const flexVal = Number(document.getElementById('flexDaysInput')?.value || 0);
+  const roundTrip = document.querySelector('input[name="tripType"]:checked')?.value !== 'oneway';
+
+  if (dateLabelEl) {
+    const startTxt = formatShortDateIt(departureDateInput.value);
+    const endTxt = roundTrip && returnDateInput.value ? ` – ${formatShortDateIt(returnDateInput.value)}` : '';
+    dateLabelEl.textContent = `${startTxt}${endTxt}`;
+  }
+  if (flexBadgeEl) {
+    flexBadgeEl.hidden = flexVal <= 0;
+    if (flexVal > 0) flexBadgeEl.textContent = `±${flexVal}g`;
+  }
+
+  if (travelersLabelEl) {
+    const ad = Number(passengersInput.value || 1);
+    const ch = Number(childrenInput.value || 0);
+    const cab = cabinInput.options[cabinInput.selectedIndex]?.text || 'Economy';
+    const adTxt = `${ad} adult${ad > 1 ? 'i' : 'o'}`;
+    const chTxt = ch > 0 ? `, ${ch} bamb.` : '';
+    travelersLabelEl.textContent = `${adTxt}${chTxt} · ${cab}`;
+  }
+}
+
 document.getElementById('openCalendarBtn')?.addEventListener('click', () => {
   const roundTrip = document.querySelector('input[name="tripType"]:checked')?.value !== 'oneway';
   const flexEl = document.getElementById('flexDaysInput');
@@ -1693,8 +1729,29 @@ document.getElementById('openCalendarBtn')?.addEventListener('click', () => {
       if (startIso) departureDateInput.value = startIso;
       if (roundTrip && endIso) returnDateInput.value = endIso;
       if (flexEl) flexEl.value = String(flexDays);
+      updateSearchTriggerLabels();
     }
   });
+});
+
+const travelersDialog = document.getElementById('travelersDialog');
+document.getElementById('travelersTriggerBtn')?.addEventListener('click', () => {
+  if (travelersDialog && !travelersDialog.open) travelersDialog.showModal();
+});
+document.getElementById('travelersCloseBtn')?.addEventListener('click', () => travelersDialog?.close());
+document.getElementById('travelersConfirmBtn')?.addEventListener('click', () => {
+  updateSearchTriggerLabels();
+  travelersDialog?.close();
+});
+document.getElementById('manageGroupsBtn')?.addEventListener('click', () => {
+  travelersDialog?.close();
+  document.getElementById('openAuthModalBtn')?.click();
+});
+document.querySelectorAll('input[name="tripType"]').forEach((r) => {
+  r.addEventListener('change', updateSearchTriggerLabels);
+});
+[travelGroupSelect, passengersInput, childrenInput, cabinInput].forEach((el) => {
+  el?.addEventListener('change', updateSearchTriggerLabels);
 });
 
 // ==================== INIT ====================
@@ -1709,9 +1766,10 @@ if (defaultOriginInput && defaultOriginSuggestions) {
 }
 renderTravelerProfileUI();
 applyProfileToSearchForm();
+updateSearchTriggerLabels();
 renderRecentSearches();
 renderItinerary();
-bootstrapSupabase().then(() => syncProfileFromCloud());
+bootstrapSupabase().then(() => syncProfileFromCloud().then(updateSearchTriggerLabels));
 onAuthStateChange((user) => {
-  if (user) syncProfileFromCloud();
+  if (user) syncProfileFromCloud().then(updateSearchTriggerLabels);
 });
