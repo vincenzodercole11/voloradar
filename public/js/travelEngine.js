@@ -241,7 +241,7 @@ async function callRouteStackProxy(supabaseStatus, action, params) {
   if (!url || !anonKey) return { items: null, reason: 'Configurazione Supabase mancante' };
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 45000);
+  const timer = setTimeout(() => controller.abort(), 60000);
   try {
     const res = await fetch(`${url.replace(/\/$/, '')}/functions/v1/routestack-proxy`, {
       method: 'POST',
@@ -258,9 +258,9 @@ async function callRouteStackProxy(supabaseStatus, action, params) {
     if (data?.ok && Array.isArray(data.items) && data.items.length > 0) {
       return { items: data.items, reason: null };
     }
-    return { items: null, reason: data?.error || data?.reason || 'Nessun risultato live' };
+    return { items: null, reason: data?.error || data?.reason || 'Nessun risultato disponibile' };
   } catch (err) {
-    return { items: null, reason: err?.name === 'AbortError' ? 'Timeout oltre 45s' : (err?.message || 'Errore di rete') };
+    return { items: null, reason: err?.name === 'AbortError' ? 'Richiesta scaduta (60s)' : (err?.message || 'Errore di rete') };
   } finally {
     clearTimeout(timer);
   }
@@ -269,13 +269,13 @@ async function callRouteStackProxy(supabaseStatus, action, params) {
 export async function searchFlightsWithFallback(params, supabaseStatus) {
   const { items, reason } = await callRouteStackProxy(supabaseStatus, 'flights', params);
   if (items) return { items, isLive: true, reason: null };
-  return { items: searchFlightsLocal(params), isLive: false, reason };
+  return { items: [], isLive: false, reason };
 }
 
 export async function searchHotelsWithFallback(params, supabaseStatus) {
   const { items, reason } = await callRouteStackProxy(supabaseStatus, 'hotels', params);
   if (items) return { items, isLive: true, reason: null };
-  return { items: searchHotelsLocal(params), isLive: false, reason };
+  return { items: [], isLive: false, reason };
 }
 
 export async function searchActivitiesWithFallback(params, supabaseStatus) {

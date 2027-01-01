@@ -1,4 +1,4 @@
-import { findAirports, extractIata } from './airports.js?v=20270102e';
+import { findAirports, extractIata } from './airports.js?v=20270102f';
 import {
   searchFlightsLocal,
   searchHotelsLocal,
@@ -6,7 +6,7 @@ import {
   searchFlightsWithFallback,
   searchHotelsWithFallback,
   searchActivitiesWithFallback
-} from './travelEngine.js?v=20270102e';
+} from './travelEngine.js?v=20270102f';
 import {
   initSupabase,
   getSupabaseStatus,
@@ -736,12 +736,11 @@ async function handleFlightSearch(e) {
       getSupabaseStatus()
     );
     state.allFlights = items;
-    demoNoticeBanner.hidden = isLive;
-    if (!isLive && reason) {
-      const contentEl = demoNoticeBanner.querySelector('.notice-content');
-      if (contentEl) {
-        contentEl.innerHTML = `<strong>Stima locale</strong> (${reason}) — I prezzi mostrati sono stime realistiche, mentre i link esterni aprono ricerche reali.`;
-      }
+    demoNoticeBanner.hidden = true;
+    if (!items.length) {
+      resultsCountText.textContent = '0 voli trovati';
+      flightsList.innerHTML = `<div class="empty-state"><strong>Nessun volo trovato per questa ricerca</strong>${reason ? `<p class="muted-text">${reason}</p>` : ''}<p class="muted-text">Prova un'altra data o apri i link di confronto qui sopra.</p></div>`;
+      return;
     }
     populateDynamicFilters(state.allFlights);
     applyFiltersAndSort();
