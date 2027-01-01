@@ -2066,3 +2066,120 @@ input[type='range'] {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==================== INLINE EVOLVING FORM ==================== */
+.inline-groups-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.inline-group-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.group-chip {
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.group-chip:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.group-chip.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.inline-expand-panel {
+  margin: 12px 0 14px;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  animation: tabFadeIn 0.16s ease-out;
+}
+
+.inline-panel-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.inline-panel-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.btn-xs {
+  font-size: 0.72rem;
+  padding: 0;
+}
+
+.cal-inline-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.cal-inline-head .cal-nav-row {
+  margin-bottom: 0;
+  gap: 10px;
+}
+
+.cal-flex-pills {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.flex-pill {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.flex-pill.active {
+  background: var(--primary);
+  color: #fff;
+}
+
+@media (max-width: 720px) {
+  .inline-panel-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}

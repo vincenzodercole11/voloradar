@@ -68,16 +68,15 @@ const MONTH_NAMES_IT = [
 const WEEKDAYS_IT = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
 
 export function createItalianCalendarController({
-  dialogEl,
+  panelEl,
   gridEl,
   monthLabelEl,
   holidaysListEl,
   selectionSummaryEl,
-  flexSelectEl,
+  flexPillsContainer,
   prevBtn,
   nextBtn,
-  confirmBtn,
-  closeBtn
+  confirmBtn
 }) {
   let viewYear = new Date().getFullYear();
   let viewMonth = new Date().getMonth(); // 0-11
@@ -85,11 +84,18 @@ export function createItalianCalendarController({
   let endIso = '';
   let isRoundTrip = true;
   let flexDays = 0;
+  let onChangeCb = null;
   let onConfirmCb = null;
+
+  function syncFlexPills() {
+    if (!flexPillsContainer) return;
+    flexPillsContainer.querySelectorAll('.flex-pill').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.flex) === flexDays);
+    });
+  }
 
   function render() {
     monthLabelEl.textContent = `${MONTH_NAMES_IT[viewMonth]} ${viewYear}`;
-    const holidays = getItalianHolidaysMap(viewYear);
     const firstOfMonth = new Date(Date.UTC(viewYear, viewMonth, 1));
     const daysInMonth = new Date(Date.UTC(viewYear, viewMonth + 1, 0)).getUTCDate();
     const startWeekday = (firstOfMonth.getUTCDay() + 6) % 7; // Mon=0 .. Sun=6
@@ -138,6 +144,7 @@ export function createItalianCalendarController({
     selectionSummaryEl.textContent = isRoundTrip
       ? `Andata: ${startIso || '—'} · Ritorno: ${endIso || '—'}${flexLabel}`
       : `Partenza: ${startIso || '—'}${flexLabel}`;
+    syncFlexPills();
   }
 
   gridEl.addEventListener('click', (e) => {
@@ -154,6 +161,7 @@ export function createItalianCalendarController({
       endIso = picked;
     }
     render();
+    if (onChangeCb) onChangeCb({ startIso, endIso, flexDays });
   });
 
   prevBtn?.addEventListener('click', () => {
@@ -174,9 +182,12 @@ export function createItalianCalendarController({
     render();
   });
 
-  flexSelectEl?.addEventListener('change', () => {
-    flexDays = Number(flexSelectEl.value || 0);
+  flexPillsContainer?.addEventListener('click', (e) => {
+    const pill = e.target.closest('.flex-pill[data-flex]');
+    if (!pill) return;
+    flexDays = Number(pill.dataset.flex || 0);
     render();
+    if (onChangeCb) onChangeCb({ startIso, endIso, flexDays });
   });
 
   confirmBtn?.addEventListener('click', () => {
@@ -186,18 +197,20 @@ export function createItalianCalendarController({
     if (onConfirmCb) {
       onConfirmCb({ startIso, endIso, flexDays });
     }
-    dialogEl.close();
+    if (panelEl) panelEl.hidden = true;
   });
 
-  closeBtn?.addEventListener('click', () => dialogEl.close());
-
   return {
-    open({ initialStart, initialEnd, roundTrip = true, initialFlex = 0, onConfirm }) {
+    toggle({ initialStart, initialEnd, roundTrip = true, initialFlex = 0, onChange, onConfirm }) {
+      if (panelEl && !panelEl.hidden) {
+        panelEl.hidden = true;
+        return false;
+      }
       startIso = initialStart || toIsoDateUTC(new Date(Date.now() + 14 * 86400000));
       endIso = roundTrip ? (initialEnd || addDaysIso(startIso, 4)) : '';
       isRoundTrip = roundTrip;
       flexDays = Number(initialFlex || 0);
-      if (flexSelectEl) flexSelectEl.value = String(flexDays);
+      onChangeCb = onChange;
       onConfirmCb = onConfirm;
 
       const [y, m] = startIso.split('-').map(Number);
@@ -206,7 +219,8 @@ export function createItalianCalendarController({
         viewMonth = m - 1;
       }
       render();
-      if (!dialogEl.open) dialogEl.showModal();
+      if (panelEl) panelEl.hidden = false;
+      return true;
     }
   };
 }

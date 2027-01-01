@@ -1,4 +1,4 @@
-import { findAirports, extractIata } from './airports.js?v=20270102h';
+import { findAirports, extractIata } from './airports.js?v=20270102i';
 import {
   searchFlightsLocal,
   searchHotelsLocal,
@@ -6,7 +6,7 @@ import {
   searchFlightsWithFallback,
   searchHotelsWithFallback,
   searchActivitiesWithFallback
-} from './travelEngine.js?v=20270102h';
+} from './travelEngine.js?v=20270102i';
 import {
   initSupabase,
   getSupabaseStatus,
@@ -20,8 +20,8 @@ import {
   deleteTripFromCloud,
   fetchTravelerProfile,
   saveTravelerProfile
-} from './supabaseClient.js?v=20270102h';
-import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102h';
+} from './supabaseClient.js?v=20270102i';
+import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102i';
 
 const RECENT_KEY = 'voloradar_recent_searches_v1';
 const TRIP_KEY = 'voloradar_trip_v1';
@@ -1512,6 +1512,16 @@ function applyProfileToSearchForm() {
 }
 
 function renderTravelerProfileUI() {
+  const inlineGroupChips = document.getElementById('inlineGroupChips');
+  if (inlineGroupChips) {
+    inlineGroupChips.innerHTML = travelerProfile.groups
+      .map((g) => {
+        const isActive = g.id === travelerProfile.activeGroupId;
+        return `<button type="button" class="group-chip ${isActive ? 'active' : ''}" data-inline-group="${g.id}">${g.name}</button>`;
+      })
+      .join('');
+  }
+
   if (travelGroupSelect) {
     travelGroupSelect.innerHTML =
       '<option value="">Personalizzato</option>' +
@@ -1667,18 +1677,20 @@ savedGroupsList?.addEventListener('click', (e) => {
   }
 });
 
-// ==================== ITALIAN CALENDAR ====================
+// ==================== ITALIAN CALENDAR (INLINE) ====================
+const inlineCalendarPanel = document.getElementById('inlineCalendarPanel');
+const inlineTravelersPanel = document.getElementById('inlineTravelersPanel');
+
 const calController = createItalianCalendarController({
-  dialogEl: document.getElementById('italianCalendarDialog'),
+  panelEl: inlineCalendarPanel,
   gridEl: document.getElementById('calGrid'),
   monthLabelEl: document.getElementById('calMonthLabel'),
   holidaysListEl: document.getElementById('calHolidaysList'),
   selectionSummaryEl: document.getElementById('calSelectionSummary'),
-  flexSelectEl: document.getElementById('calFlexSelect'),
+  flexPillsContainer: document.querySelector('.cal-flex-pills'),
   prevBtn: document.getElementById('calPrevMonthBtn'),
   nextBtn: document.getElementById('calNextMonthBtn'),
-  confirmBtn: document.getElementById('calConfirmBtn'),
-  closeBtn: document.getElementById('calCloseBtn')
+  confirmBtn: document.getElementById('calConfirmBtn')
 });
 
 const MONTHS_SHORT_IT = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'];
@@ -1717,36 +1729,70 @@ function updateSearchTriggerLabels() {
   }
 }
 
-document.getElementById('openCalendarBtn')?.addEventListener('click', () => {
+document.getElementById('openCalendarBtn')?.addEventListener('click', (e) => {
   const roundTrip = document.querySelector('input[name="tripType"]:checked')?.value !== 'oneway';
   const flexEl = document.getElementById('flexDaysInput');
-  calController.open({
+  if (inlineTravelersPanel) inlineTravelersPanel.hidden = true;
+  const syncDates = ({ startIso, endIso, flexDays }) => {
+    if (startIso) departureDateInput.value = startIso;
+    if (roundTrip && endIso) returnDateInput.value = endIso;
+    if (flexEl) flexEl.value = String(flexDays);
+    updateSearchTriggerLabels();
+  };
+  const opened = calController.toggle({
     initialStart: departureDateInput.value,
     initialEnd: returnDateInput.value,
     roundTrip,
     initialFlex: Number(flexEl?.value || 0),
-    onConfirm: ({ startIso, endIso, flexDays }) => {
-      if (startIso) departureDateInput.value = startIso;
-      if (roundTrip && endIso) returnDateInput.value = endIso;
-      if (flexEl) flexEl.value = String(flexDays);
-      updateSearchTriggerLabels();
-    }
+    onChange: syncDates,
+    onConfirm: syncDates
   });
+  e.currentTarget.setAttribute('aria-expanded', String(opened));
 });
 
-const travelersDialog = document.getElementById('travelersDialog');
-document.getElementById('travelersTriggerBtn')?.addEventListener('click', () => {
-  if (travelersDialog && !travelersDialog.open) travelersDialog.showModal();
+document.getElementById('travelersTriggerBtn')?.addEventListener('click', (e) => {
+  if (!inlineTravelersPanel) return;
+  if (inlineCalendarPanel) inlineCalendarPanel.hidden = true;
+  const willOpen = inlineTravelersPanel.hidden;
+  inlineTravelersPanel.hidden = !willOpen;
+  e.currentTarget.setAttribute('aria-expanded', String(willOpen));
 });
-document.getElementById('travelersCloseBtn')?.addEventListener('click', () => travelersDialog?.close());
+
 document.getElementById('travelersConfirmBtn')?.addEventListener('click', () => {
+  if (inlineTravelersPanel) inlineTravelersPanel.hidden = true;
   updateSearchTriggerLabels();
-  travelersDialog?.close();
 });
+
 document.getElementById('manageGroupsBtn')?.addEventListener('click', () => {
-  travelersDialog?.close();
+  if (inlineTravelersPanel) inlineTravelersPanel.hidden = true;
   document.getElementById('openAuthModalBtn')?.click();
 });
+
+document.getElementById('inlineGroupChips')?.addEventListener('click', (e) => {
+  const chip = e.target.closest('.group-chip[data-inline-group]');
+  if (!chip) return;
+  travelerProfile.activeGroupId = chip.dataset.inlineGroup;
+  renderTravelerProfileUI();
+  applyProfileToSearchForm();
+  updateSearchTriggerLabels();
+  persistTravelerProfile();
+});
+
+document.getElementById('setOriginDefaultBtn')?.addEventListener('click', (e) => {
+  const code = extractIata(originInput.value, originInput.dataset.iata);
+  if (!code) return;
+  travelerProfile.defaultOrigin = code;
+  travelerProfile.defaultOriginLabel = originInput.value.trim();
+  if (defaultOriginInput) {
+    defaultOriginInput.value = travelerProfile.defaultOriginLabel;
+    defaultOriginInput.dataset.iata = code;
+  }
+  persistTravelerProfile();
+  const btn = e.currentTarget;
+  btn.textContent = 'Default ✓';
+  setTimeout(() => { btn.textContent = 'Imposta default'; }, 1400);
+});
+
 document.querySelectorAll('input[name="tripType"]').forEach((r) => {
   r.addEventListener('change', updateSearchTriggerLabels);
 });
