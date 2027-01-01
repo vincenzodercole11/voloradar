@@ -1,4 +1,4 @@
-import { findAirports, extractIata } from './airports.js?v=20270102d';
+import { findAirports, extractIata } from './airports.js?v=20270102e';
 import {
   searchFlightsLocal,
   searchHotelsLocal,
@@ -6,7 +6,7 @@ import {
   searchFlightsWithFallback,
   searchHotelsWithFallback,
   searchActivitiesWithFallback
-} from './travelEngine.js?v=20270102d';
+} from './travelEngine.js?v=20270102e';
 import {
   initSupabase,
   getSupabaseStatus,
