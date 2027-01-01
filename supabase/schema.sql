@@ -24,6 +24,7 @@ create index if not exists idx_trips_user_updated
 create or replace function public.set_updated_at()
 returns trigger
 language plpgsql
+set search_path = ''
 as $$
 begin
   new.updated_at = now();
@@ -42,20 +43,24 @@ alter table public.trips enable row level security;
 drop policy if exists "Users can view own trips" on public.trips;
 create policy "Users can view own trips"
   on public.trips for select
-  using (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id);
 
 drop policy if exists "Users can insert own trips" on public.trips;
 create policy "Users can insert own trips"
   on public.trips for insert
-  with check (auth.uid() = user_id);
+  to authenticated
+  with check ((select auth.uid()) = user_id);
 
 drop policy if exists "Users can update own trips" on public.trips;
 create policy "Users can update own trips"
   on public.trips for update
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
 
 drop policy if exists "Users can delete own trips" on public.trips;
 create policy "Users can delete own trips"
   on public.trips for delete
-  using (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id);
