@@ -233,3 +233,52 @@ export function searchActivitiesLocal({ cityCode, cityName }) {
     ...item
   }));
 }
+
+async function callRouteStackProxy(supabaseStatus, action, params) {
+  const url = supabaseStatus?.url;
+  const anonKey = supabaseStatus?.anonKey;
+  if (!url || !anonKey) return null;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await fetch(`${url.replace(/\/$/, '')}/functions/v1/routestack-proxy`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: anonKey,
+        Authorization: `Bearer ${anonKey}`
+      },
+      body: JSON.stringify({ action, params }),
+      signal: controller.signal
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data?.ok && Array.isArray(data.items) && data.items.length > 0) {
+      return data.items;
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function searchFlightsWithFallback(params, supabaseStatus) {
+  const live = await callRouteStackProxy(supabaseStatus, 'flights', params);
+  if (live) return { items: live, isLive: true };
+  return { items: searchFlightsLocal(params), isLive: false };
+}
+
+export async function searchHotelsWithFallback(params, supabaseStatus) {
+  const live = await callRouteStackProxy(supabaseStatus, 'hotels', params);
+  if (live) return { items: live, isLive: true };
+  return { items: searchHotelsLocal(params), isLive: false };
+}
+
+export async function searchActivitiesWithFallback(params, supabaseStatus) {
+  const live = await callRouteStackProxy(supabaseStatus, 'activities', params);
+  if (live) return { items: live, isLive: true };
+  return { items: searchActivitiesLocal(params), isLive: false };
+}

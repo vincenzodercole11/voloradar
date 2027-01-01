@@ -1,5 +1,12 @@
 import { findAirports, extractIata } from './airports.js';
-import { searchFlightsLocal, searchHotelsLocal, searchActivitiesLocal } from './travelEngine.js';
+import {
+  searchFlightsLocal,
+  searchHotelsLocal,
+  searchActivitiesLocal,
+  searchFlightsWithFallback,
+  searchHotelsWithFallback,
+  searchActivitiesWithFallback
+} from './travelEngine.js';
 import {
   initSupabase,
   getSupabaseStatus,
@@ -668,16 +675,20 @@ async function handleFlightSearch(e) {
   searchSubmitBtn.disabled = true;
 
   try {
-    state.allFlights = searchFlightsLocal({
-      origin,
-      destination,
-      departureDate,
-      returnDate,
-      passengers: Number(passengers),
-      children: Number(children),
-      cabin
-    });
-    demoNoticeBanner.hidden = true;
+    const { items, isLive } = await searchFlightsWithFallback(
+      {
+        origin,
+        destination,
+        departureDate,
+        returnDate,
+        passengers: Number(passengers),
+        children: Number(children),
+        cabin
+      },
+      getSupabaseStatus()
+    );
+    state.allFlights = items;
+    demoNoticeBanner.hidden = isLive;
     populateDynamicFilters(state.allFlights);
     applyFiltersAndSort();
   } catch (err) {
@@ -811,14 +822,19 @@ async function handleHotelSearch(e) {
   hotelSearchBtn.disabled = true;
 
   try {
-    state.allHotels = searchHotelsLocal({
-      cityCode,
-      cityName,
-      checkIn,
-      checkOut,
-      children: Number(children),
-      rooms: Number(rooms)
-    });
+    const { items } = await searchHotelsWithFallback(
+      {
+        cityCode,
+        cityName,
+        checkIn,
+        checkOut,
+        guests: Number(guests),
+        children: Number(children),
+        rooms: Number(rooms)
+      },
+      getSupabaseStatus()
+    );
+    state.allHotels = items;
     const maxNight = Math.max(250, ...state.allHotels.map((h) => h.pricePerNight));
     hotelMaxPriceRange.max = String(maxNight);
     hotelMaxPriceRange.value = String(maxNight);
@@ -924,7 +940,15 @@ async function handleActivitySearch(e) {
   activitySearchBtn.disabled = true;
 
   try {
-    state.allActivities = searchActivitiesLocal({ cityCode, cityName });
+    const { items } = await searchActivitiesWithFallback(
+      {
+        cityCode,
+        cityName,
+        startDate: state.lastQuery?.departureDate || state.lastHotelQuery?.checkIn || undefined
+      },
+      getSupabaseStatus()
+    );
+    state.allActivities = items;
     renderActivities();
   } catch (err) {
     activitiesGrid.innerHTML = `<div class="error-state">Errore caricamento attività: ${err.message}</div>`;
