@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const ROUTESTACK_BASE = Deno.env.get("ROUTESTACK_BASE_URL") || "https://mcp.routestack.ai";
+const USD_TO_EUR = 0.92;
 
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -60,7 +61,7 @@ async function getPartnerToken(apiKey: string, apiSecret: string): Promise<strin
   return data.token;
 }
 
-async function rsPost(path: string, token: string, body: unknown, currency = "EUR") {
+async function rsPost(path: string, token: string, body: unknown, currency = "USD") {
   const res = await fetch(`${ROUTESTACK_BASE}${path}`, {
     method: "POST",
     headers: {
@@ -68,7 +69,6 @@ async function rsPost(path: string, token: string, body: unknown, currency = "EU
       Accept: "application/json",
       Authorization: `Bearer ${token}`,
       currency,
-      language: "en-US",
     },
     body: JSON.stringify(body),
   });
@@ -120,19 +120,19 @@ function normalizeFlightLeg(segs: any[], fallbackOrigin: string, fallbackDest: s
   const list = Array.isArray(segs) && segs.length > 0 ? segs : [{}];
   const first = list[0] || {};
   const last = list[list.length - 1] || first;
-  const depRaw = first.departureDateTime || first.departureTime || first.departTime || "";
-  const arrRaw = last.arrivalDateTime || last.arrivalTime || last.arriveTime || "";
+  const depRaw = first.departureTime || first.departureDateTime || first.departTime || "";
+  const arrRaw = last.arrivalTime || last.arrivalDateTime || last.arriveTime || "";
   const totalDur = list.reduce(
-    (acc, s) => acc + parseMinutes(s.duration || s.journeyDuration, s.departureDateTime, s.arrivalDateTime),
+    (acc, s) => acc + parseMinutes(s.triptime ?? s.duration ?? s.journeyDuration, s.departureTime, s.arrivalTime),
     0,
   );
   const layovers = list.length > 1
-    ? list.slice(0, -1).map((s) => s.arrivalAirport || s.destination || s.to).filter(Boolean)
+    ? list.slice(0, -1).map((s) => s.arrival || s.arrivalAirport || s.destination).filter(Boolean)
     : [];
 
   return {
-    origin: first.departureAirport || first.origin || first.from || fallbackOrigin,
-    destination: last.arrivalAirport || last.destination || last.to || fallbackDest,
+    origin: first.departure || first.departureAirport || first.origin || fallbackOrigin,
+    destination: last.arrival || last.arrivalAirport || last.destination || fallbackDest,
     departureTime: formatTime(depRaw),
     arrivalTime: formatTime(arrRaw),
     nextDay: false,
@@ -153,12 +153,14 @@ async function handleFlights(token: string, params: any) {
     children: Number(children) || 0,
     infants: 0,
     cabin: mapCabin(cabin),
-    currency: "EUR",
+    currency: "USD",
   };
   if (returnDate) payload.returnDate = returnDate;
 
-  const data = await rsPost("/mcp/flight/search", token, payload, "EUR");
-  const rawList = data?.result?.flights || data?.result?.itineraries || data?.flights || data?.result || [];
+  const data = await rsPost("/mcp/flight/search", token, payload, "USD");
+  const rawList = Array.isArray(data?.result)
+    ? data.result
+    : data?.result?.flights || data?.flights || [];
   const items = Array.isArray(rawList) ? rawList : [];
 
   return items.slice(0, 25).map((item: any, idx: number) => {
@@ -173,28 +175,30 @@ async function handleFlights(token: string, params: any) {
     const firstSeg = primaryOut[0] || item;
 
     const airlineCode =
+      firstSeg.flightCode ||
       firstSeg.marketingAirline ||
       firstSeg.airlineCode ||
       item.airlineCode ||
-      item.validatingAirlineCode ||
       "XX";
     const airlineName =
+      firstSeg.airline ||
       firstSeg.marketingAirlineName ||
       firstSeg.airlineName ||
       item.airlineName ||
       airlineCode;
-    const flightNumber =
-      firstSeg.flightNumber
-        ? `${airlineCode} ${String(firstSeg.flightNumber).replace(/^[A-Z0-9]{2}\s*/, "")}`
-        : `${airlineCode} ${100 + idx}`;
+    const flightNumber = firstSeg.flightNumber
+      ? `${airlineCode} ${String(firstSeg.flightNumber).replace(/^[A-Z0-9]{2}\s*/, "")}`
+      : `${airlineCode} ${100 + idx}`;
 
-    const rawPrice =
-      item?.totalFare?.amount ??
-      item?.price?.total ??
-      item?.fare?.total ??
-      item?.totalPrice ??
-      item?.amount ??
-      0;
+    const rawUsd = Number(
+      item?.ourprice ??
+        item?.totalFare?.amount ??
+        item?.totalFare ??
+        item?.baseFare ??
+        item?.price?.total ??
+        item?.totalPrice ??
+        0,
+    );
 
     return {
       id: item.fareSourceCode || item.id || `rs-flight-${idx}`,
@@ -203,7 +207,7 @@ async function handleFlights(token: string, params: any) {
       airlineCode,
       airlineName,
       flightNumber,
-      price: Math.round(Number(rawPrice) || 0),
+      price: Math.round(rawUsd * USD_TO_EUR),
       cabinLabel: cabin,
       outbound: normalizeFlightLeg(primaryOut, origin, destination),
       inbound: returnDate && inboundSegs.length > 0 ? normalizeFlightLeg(inboundSegs, destination, origin) : null,
@@ -214,16 +218,18 @@ async function handleFlights(token: string, params: any) {
 async function handleHotels(token: string, params: any) {
   const { cityName, cityCode, checkIn, checkOut, guests = 2, children = 0, rooms = 1 } = params;
   const query = cityName || cityCode;
-  const destRes = await rsPost("/mcp/hotel/search-destinations", token, { query, type: "DESTINATION" }, "EUR");
-  const destList = destRes?.result?.destinations || destRes?.result || destRes?.destinations || [];
+  const destRes = await rsPost("/mcp/hotel/search-destinations", token, { query, type: "DESTINATION" }, "USD");
+  const destList = Array.isArray(destRes?.result)
+    ? destRes.result
+    : destRes?.result?.destinations || destRes?.destinations || [];
   const firstDest = Array.isArray(destList) ? destList[0] : null;
   if (!firstDest?.destinationId && !firstDest?.id) {
     return [];
   }
 
   const destinationId = String(firstDest.destinationId || firstDest.id);
-  const lat = Number(firstDest.lat ?? firstDest.latitude ?? 0);
-  const long = Number(firstDest.long ?? firstDest.lng ?? firstDest.longitude ?? 0);
+  const lat = Number(firstDest.coordinates?.lat ?? firstDest.lat ?? firstDest.latitude ?? 0);
+  const long = Number(firstDest.coordinates?.long ?? firstDest.long ?? firstDest.lng ?? firstDest.longitude ?? 0);
   const roomCount = Math.max(1, Number(rooms) || 1);
   const totalAdults = Math.max(1, Number(guests) || 2);
   const totalKids = Math.max(0, Number(children) || 0);
@@ -245,33 +251,41 @@ async function handleHotels(token: string, params: any) {
       rooms: roomsPayload,
       lat,
       long,
-      currency: "EUR",
+      currency: "USD",
       limit: 20,
     },
-    "EUR",
+    "USD",
   );
 
   const nights = Math.max(
     1,
     Math.round((new Date(checkOut).getTime() - new Date(checkIn).getTime()) / (1000 * 60 * 60 * 24)) || 1,
   );
-  const rawHotels = hotelRes?.result?.hotels || hotelRes?.hotels || hotelRes?.result || [];
+  const rawHotels = Array.isArray(hotelRes?.result?.result)
+    ? hotelRes.result.result
+    : hotelRes?.result?.hotels || hotelRes?.hotels || [];
   const list = Array.isArray(rawHotels) ? rawHotels : [];
 
   return list.slice(0, 20).map((h: any, idx: number) => {
-    const totalPrice = Math.round(Number(h.ourprice ?? h.totalRate ?? h.price ?? h.minPrice ?? 0));
+    const totalUsd = Number(h.ourprice ?? h.totalRate ?? h.price ?? h.minPrice ?? 0);
+    const totalPrice = Math.round(totalUsd * USD_TO_EUR);
     const pricePerNight = Math.max(1, Math.round(totalPrice / nights));
     const ratingRaw = Number(h.reviews?.rating ?? h.rating ?? 8.5);
     const stars = Math.min(5, Math.max(1, Math.round(Number(h.starRating ?? h.stars ?? 4))));
+    const facilities = Array.isArray(h.facilities) ? h.facilities.map((f: any) => f?.name).filter(Boolean) : [];
     const freeCancel = Boolean(h.freeCancellation ?? h.refundable);
-    const breakfast = Boolean(h.breakfastIncluded || String(h.boardType || "").toLowerCase().includes("breakfast"));
+    const breakfast = Boolean(
+      h.breakfastIncluded ||
+        facilities.some((f: string) => f.toLowerCase().includes("breakfast")) ||
+        String(h.boardType || "").toLowerCase().includes("breakfast"),
+    );
 
     return {
       id: String(h.hotelId || h.id || `rs-hotel-${idx}`),
       providerName: "RouteStack Live",
       isDemo: false,
       name: h.name || h.hotelName || `Hotel ${query}`,
-      area: h.contact?.address?.city || h.address || query,
+      area: h.contact?.address?.city || h.address || firstDest.fullName || query,
       stars,
       rating: Number.isFinite(ratingRaw) ? Number(ratingRaw.toFixed(1)) : 8.5,
       reviewsCount: Number(h.reviews?.count ?? h.reviewsCount ?? 120),
@@ -281,11 +295,13 @@ async function handleHotels(token: string, params: any) {
       breakfastIncluded: breakfast,
       freeCancellation: freeCancel,
       distanceKm: Number(h.distanceKm ?? 1.2),
-      amenities: [
-        h.mainamenity || "Wi-Fi",
-        breakfast ? "Colazione inclusa" : "Check-in rapido",
-        freeCancel ? "Cancellazione gratuita" : "Tariffa standard",
-      ].filter(Boolean),
+      amenities: facilities.length > 0
+        ? facilities.slice(0, 3)
+        : [
+            h.mainamenity || "Wi-Fi",
+            breakfast ? "Colazione inclusa" : "Check-in rapido",
+            freeCancel ? "Cancellazione gratuita" : "Tariffa standard",
+          ],
     };
   }).filter((h: any) => h.totalPrice > 0);
 }
@@ -293,8 +309,10 @@ async function handleHotels(token: string, params: any) {
 async function handleActivities(token: string, params: any) {
   const { cityCode, cityName, startDate } = params;
   const searchTerm = cityName || cityCode;
-  const locRes = await rsPost("/mcp/activity/locations", token, { searchTerm }, "EUR");
-  const locs = locRes?.result?.locations || locRes?.result || locRes?.locations || [];
+  const locRes = await rsPost("/mcp/activity/locations", token, { searchTerm }, "USD");
+  const locs = Array.isArray(locRes?.result)
+    ? locRes.result
+    : locRes?.result?.locations || locRes?.locations || [];
   const firstLoc = Array.isArray(locs) ? locs[0] : null;
   const destination = Number(firstLoc?.destinationId || firstLoc?.id || 0);
   if (!destination) return [];
@@ -308,10 +326,12 @@ async function handleActivities(token: string, params: any) {
       page: 1,
       limit: 15,
     },
-    "EUR",
+    "USD",
   );
 
-  const rawActs = actRes?.result?.activities || actRes?.result?.products || actRes?.result || [];
+  const rawActs = Array.isArray(actRes?.result?.result)
+    ? actRes.result.result
+    : actRes?.result?.activities || actRes?.result?.products || actRes?.result || [];
   const list = Array.isArray(rawActs) ? rawActs : [];
 
   return list.slice(0, 15).map((a: any, idx: number) => ({
@@ -322,7 +342,7 @@ async function handleActivities(token: string, params: any) {
     title: a.title || a.name || `Esperienza a ${searchTerm}`,
     category: a.category || "Tour guidati",
     durationHours: Number(a.durationHours || 2.5),
-    price: Math.round(Number(a.price?.amount ?? a.fromPrice ?? a.price ?? 35)),
+    price: Math.round(Number(a.price?.amount ?? a.fromPrice ?? a.price ?? 35) * USD_TO_EUR),
     rating: Number(Number(a.rating ?? 4.8).toFixed(1)),
     skipLine: Boolean(a.skipTheLine ?? a.skipLine),
   }));
