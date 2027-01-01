@@ -64,3 +64,40 @@ create policy "Users can delete own trips"
   on public.trips for delete
   to authenticated
   using ((select auth.uid()) = user_id);
+
+create table if not exists public.traveler_profiles (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  default_origin text,
+  default_origin_label text,
+  active_group_id text,
+  groups_json jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+drop trigger if exists trg_traveler_profiles_updated_at on public.traveler_profiles;
+create trigger trg_traveler_profiles_updated_at
+  before update on public.traveler_profiles
+  for each row
+  execute function public.set_updated_at();
+
+alter table public.traveler_profiles enable row level security;
+
+drop policy if exists "Users can view own profile" on public.traveler_profiles;
+create policy "Users can view own profile"
+  on public.traveler_profiles for select
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can insert own profile" on public.traveler_profiles;
+create policy "Users can insert own profile"
+  on public.traveler_profiles for insert
+  to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can update own profile" on public.traveler_profiles;
+create policy "Users can update own profile"
+  on public.traveler_profiles for update
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);

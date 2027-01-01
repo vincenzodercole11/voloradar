@@ -126,3 +126,32 @@ export async function deleteTripFromCloud(userId, cloudId) {
     .eq('user_id', userId);
   if (error) throw error;
 }
+
+export async function fetchTravelerProfile(userId) {
+  if (!supabase || !userId) return null;
+  const { data, error } = await supabase
+    .from('traveler_profiles')
+    .select('*')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+export async function saveTravelerProfile(userId, profile) {
+  if (!supabase || !userId) return null;
+  const payload = {
+    user_id: userId,
+    default_origin: profile.defaultOrigin || 'ROM',
+    default_origin_label: profile.defaultOriginLabel || 'Roma (ROM)',
+    active_group_id: profile.activeGroupId || null,
+    groups_json: Array.isArray(profile.groups) ? profile.groups : []
+  };
+  const { data, error } = await supabase
+    .from('traveler_profiles')
+    .upsert(payload, { onConflict: 'user_id' })
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}

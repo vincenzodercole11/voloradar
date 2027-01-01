@@ -1,4 +1,4 @@
-import { findAirports, extractIata } from './airports.js?v=20270102f';
+import { findAirports, extractIata } from './airports.js?v=20270102g';
 import {
   searchFlightsLocal,
   searchHotelsLocal,
@@ -6,7 +6,7 @@ import {
   searchFlightsWithFallback,
   searchHotelsWithFallback,
   searchActivitiesWithFallback
-} from './travelEngine.js?v=20270102f';
+} from './travelEngine.js?v=20270102g';
 import {
   initSupabase,
   getSupabaseStatus,
@@ -17,8 +17,11 @@ import {
   signOutUser,
   fetchUserTrips,
   saveTripToCloud,
-  deleteTripFromCloud
-} from './supabaseClient.js';
+  deleteTripFromCloud,
+  fetchTravelerProfile,
+  saveTravelerProfile
+} from './supabaseClient.js?v=20270102g';
+import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102g';
 
 const RECENT_KEY = 'voloradar_recent_searches_v1';
 const TRIP_KEY = 'voloradar_trip_v1';
@@ -716,6 +719,13 @@ async function handleFlightSearch(e) {
     compactMetaText.textContent = `${departureDate}${returnDate ? ` / ${returnDate}` : ''} · ${passengers} ad.${kidsText}`;
   }
 
+  const flexResultsBar = document.getElementById('flexResultsBar');
+  const flexDays = Number(document.getElementById('flexDaysInput')?.value || 0);
+  if (flexResultsBar) {
+    flexResultsBar.hidden = true;
+    flexResultsBar.innerHTML = '';
+  }
+
   resultsSection.hidden = false;
   loadingState.hidden = false;
   errorState.hidden = true;
@@ -723,23 +733,76 @@ async function handleFlightSearch(e) {
   searchSubmitBtn.disabled = true;
 
   try {
-    const { items, isLive, reason } = await searchFlightsWithFallback(
-      {
-        origin,
-        destination,
-        departureDate,
-        returnDate,
-        passengers: Number(passengers),
-        children: Number(children),
-        cabin
-      },
-      getSupabaseStatus()
+    const offsets = flexDays > 0 ? [-flexDays, 0, flexDays] : [0];
+    const resultsPerOffset = await Promise.all(
+      offsets.map(async (delta) => {
+        const dep = delta === 0 ? departureDate : addDaysIso(departureDate, delta);
+        const ret = returnDate ? (delta === 0 ? returnDate : addDaysIso(returnDate, delta)) : '';
+        const res = await searchFlightsWithFallback(
+          {
+            origin,
+            destination,
+            departureDate: dep,
+            returnDate: ret,
+            passengers: Number(passengers),
+            children: Number(children),
+            cabin
+          },
+          getSupabaseStatus()
+        );
+        const minPrice = res.items.length ? Math.min(...res.items.map((f) => f.price)) : null;
+        return { delta, dep, ret, minPrice, ...res };
+      })
     );
-    state.allFlights = items;
+
+    const bestPrice = Math.min(
+      ...resultsPerOffset.map((r) => (r.minPrice !== null ? r.minPrice : Infinity))
+    );
+
+    if (flexDays > 0 && flexResultsBar) {
+      flexResultsBar.innerHTML = resultsPerOffset
+        .map((r, idx) => {
+          const isBest = r.minPrice !== null && r.minPrice === bestPrice;
+          const label = r.delta === 0 ? 'Date scelte' : r.delta > 0 ? `+${r.delta}g` : `${r.delta}g`;
+          return `
+          <button type="button" class="flex-date-card ${r.delta === 0 ? 'active' : ''} ${isBest ? 'best' : ''}" data-flex-idx="${idx}">
+            <span>${label} · ${r.dep.slice(5)}${r.ret ? ` / ${r.ret.slice(5)}` : ''}</span>
+            <strong>${r.minPrice !== null ? `€ ${r.minPrice}` : 'N/D'}</strong>
+          </button>`;
+        })
+        .join('');
+      flexResultsBar.hidden = false;
+
+      flexResultsBar.querySelectorAll('.flex-date-card').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const chosen = resultsPerOffset[Number(btn.dataset.flexIdx)];
+          if (!chosen) return;
+          flexResultsBar.querySelectorAll('.flex-date-card').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          departureDateInput.value = chosen.dep;
+          if (chosen.ret) returnDateInput.value = chosen.ret;
+          state.allFlights = chosen.items;
+          if (compactMetaText) {
+            const kidsText = Number(children) > 0 ? `, ${children} bamb.` : '';
+            compactMetaText.textContent = `${chosen.dep}${chosen.ret ? ` / ${chosen.ret}` : ''} · ${passengers} ad.${kidsText}`;
+          }
+          if (!chosen.items.length) {
+            resultsCountText.textContent = '0 voli trovati';
+            flightsList.innerHTML = `<div class="empty-state"><strong>Nessun volo trovato per ${chosen.dep}</strong></div>`;
+            return;
+          }
+          populateDynamicFilters(state.allFlights);
+          applyFiltersAndSort();
+        });
+      });
+    }
+
+    const baseRes = resultsPerOffset.find((r) => r.delta === 0) || resultsPerOffset[0];
+    state.allFlights = baseRes.items;
     demoNoticeBanner.hidden = true;
-    if (!items.length) {
+    if (!baseRes.items.length) {
       resultsCountText.textContent = '0 voli trovati';
-      flightsList.innerHTML = `<div class="empty-state"><strong>Nessun volo trovato per questa ricerca</strong>${reason ? `<p class="muted-text">${reason}</p>` : ''}<p class="muted-text">Prova un'altra data o apri i link di confronto qui sopra.</p></div>`;
+      flightsList.innerHTML = `<div class="empty-state"><strong>Nessun volo trovato per questa ricerca</strong>${baseRes.reason ? `<p class="muted-text">${baseRes.reason}</p>` : ''}<p class="muted-text">Prova un'altra data o apri i link di confronto qui sopra.</p></div>`;
       return;
     }
     populateDynamicFilters(state.allFlights);
@@ -1374,6 +1437,266 @@ searchForm.addEventListener('submit', handleFlightSearch);
 hotelSearchForm.addEventListener('submit', handleHotelSearch);
 activitySearchForm.addEventListener('submit', handleActivitySearch);
 
+// ==================== TRAVELER PROFILE & GROUPS ====================
+const PROFILE_STORAGE_KEY = 'voloradar_traveler_profile_v1';
+
+const DEFAULT_PROFILE = {
+  defaultOrigin: 'ROM',
+  defaultOriginLabel: 'Roma (ROM)',
+  activeGroupId: 'solo',
+  groups: [
+    { id: 'solo', name: 'Solo', adults: 1, childrenAges: [] },
+    { id: 'coppia', name: 'Coppia', adults: 2, childrenAges: [] },
+    { id: 'famiglia', name: 'Famiglia', adults: 2, childrenAges: [6] }
+  ]
+};
+
+let travelerProfile = (() => {
+  try {
+    const raw = localStorage.getItem(PROFILE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return { ...DEFAULT_PROFILE, ...parsed, groups: Array.isArray(parsed.groups) && parsed.groups.length ? parsed.groups : DEFAULT_PROFILE.groups };
+    }
+  } catch {
+    // ignore
+  }
+  return structuredClone(DEFAULT_PROFILE);
+})();
+
+const travelGroupSelect = document.getElementById('travelGroupSelect');
+const defaultOriginInput = document.getElementById('defaultOriginInput');
+const defaultOriginSuggestions = document.getElementById('defaultOriginSuggestions');
+const saveDefaultOriginBtn = document.getElementById('saveDefaultOriginBtn');
+const savedGroupsList = document.getElementById('savedGroupsList');
+const newGroupForm = document.getElementById('newGroupForm');
+const newGroupNameInput = document.getElementById('newGroupNameInput');
+const newGroupAdultsInput = document.getElementById('newGroupAdultsInput');
+const addChildAgeBtn = document.getElementById('addChildAgeBtn');
+const newGroupChildrenAges = document.getElementById('newGroupChildrenAges');
+
+let draftChildrenAges = [];
+
+function renderDraftChildrenAges() {
+  if (!newGroupChildrenAges) return;
+  newGroupChildrenAges.innerHTML = draftChildrenAges
+    .map(
+      (age, idx) => `
+    <span class="child-age-chip">
+      Bamb. ${idx + 1}:
+      <input type="number" min="0" max="17" value="${age}" data-child-age-idx="${idx}" aria-label="Età bambino ${idx + 1}" />
+      anni
+      <button type="button" class="btn-text" data-remove-child-idx="${idx}" aria-label="Rimuovi">&times;</button>
+    </span>`
+    )
+    .join('');
+}
+
+function applyProfileToSearchForm() {
+  if (travelerProfile.defaultOrigin && travelerProfile.defaultOriginLabel) {
+    originInput.value = travelerProfile.defaultOriginLabel;
+    originInput.dataset.iata = travelerProfile.defaultOrigin;
+  }
+  if (defaultOriginInput) {
+    defaultOriginInput.value = travelerProfile.defaultOriginLabel || '';
+    defaultOriginInput.dataset.iata = travelerProfile.defaultOrigin || '';
+  }
+  const activeGroup = travelerProfile.groups.find((g) => g.id === travelerProfile.activeGroupId);
+  if (activeGroup) {
+    passengersInput.value = String(Math.min(6, Math.max(1, activeGroup.adults || 1)));
+    const kidsCount = Array.isArray(activeGroup.childrenAges) ? activeGroup.childrenAges.length : 0;
+    childrenInput.value = String(Math.min(4, kidsCount));
+    if (hotelGuestsInput) hotelGuestsInput.value = String(Math.min(6, Math.max(1, activeGroup.adults || 2)));
+    if (hotelChildrenInput) hotelChildrenInput.value = String(Math.min(4, kidsCount));
+  }
+}
+
+function renderTravelerProfileUI() {
+  if (travelGroupSelect) {
+    travelGroupSelect.innerHTML =
+      '<option value="">Personalizzato</option>' +
+      travelerProfile.groups
+        .map((g) => {
+          const kids = g.childrenAges?.length ? `, ${g.childrenAges.length}b (${g.childrenAges.join(',')}a)` : '';
+          return `<option value="${g.id}">${g.name} (${g.adults} ad.${kids})</option>`;
+        })
+        .join('');
+    travelGroupSelect.value = travelerProfile.activeGroupId || '';
+  }
+
+  if (savedGroupsList) {
+    savedGroupsList.innerHTML = travelerProfile.groups
+      .map((g) => {
+        const isActive = g.id === travelerProfile.activeGroupId;
+        const kidsText = g.childrenAges?.length
+          ? ` + ${g.childrenAges.length} bamb. (${g.childrenAges.map((a) => `${a} anni`).join(', ')})`
+          : '';
+        return `
+        <div class="saved-group-item ${isActive ? 'active' : ''}">
+          <div>
+            <strong>${g.name}</strong>
+            <div class="muted-text">${g.adults} adult${g.adults > 1 ? 'i' : 'o'}${kidsText}</div>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn-outline btn-sm" data-activate-group="${g.id}">${isActive ? 'Attivo ✓' : 'Usa'}</button>
+            ${travelerProfile.groups.length > 1 ? `<button type="button" class="btn-text" data-delete-group="${g.id}" aria-label="Elimina gruppo">&times;</button>` : ''}
+          </div>
+        </div>`;
+      })
+      .join('');
+  }
+}
+
+async function persistTravelerProfile() {
+  try {
+    localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(travelerProfile));
+  } catch {
+    // ignore
+  }
+  if (state.user) {
+    try {
+      await saveTravelerProfile(state.user.id, travelerProfile);
+    } catch {
+      // ignore cloud sync errors silently
+    }
+  }
+}
+
+async function syncProfileFromCloud() {
+  if (!state.user) return;
+  try {
+    const cloud = await fetchTravelerProfile(state.user.id);
+    if (cloud) {
+      travelerProfile = {
+        defaultOrigin: cloud.default_origin || travelerProfile.defaultOrigin,
+        defaultOriginLabel: cloud.default_origin_label || travelerProfile.defaultOriginLabel,
+        activeGroupId: cloud.active_group_id || travelerProfile.activeGroupId,
+        groups: Array.isArray(cloud.groups_json) && cloud.groups_json.length ? cloud.groups_json : travelerProfile.groups
+      };
+      localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(travelerProfile));
+      renderTravelerProfileUI();
+      applyProfileToSearchForm();
+    } else {
+      await persistTravelerProfile();
+    }
+  } catch {
+    // ignore
+  }
+}
+
+travelGroupSelect?.addEventListener('change', () => {
+  travelerProfile.activeGroupId = travelGroupSelect.value;
+  renderTravelerProfileUI();
+  applyProfileToSearchForm();
+  persistTravelerProfile();
+});
+
+saveDefaultOriginBtn?.addEventListener('click', () => {
+  if (!defaultOriginInput) return;
+  const code = extractIata(defaultOriginInput.value, defaultOriginInput.dataset.iata);
+  if (!code) {
+    alert('Seleziona una città di partenza valida.');
+    return;
+  }
+  travelerProfile.defaultOrigin = code;
+  travelerProfile.defaultOriginLabel = defaultOriginInput.value.trim();
+  applyProfileToSearchForm();
+  persistTravelerProfile();
+  saveDefaultOriginBtn.textContent = 'Salvato ✓';
+  setTimeout(() => { saveDefaultOriginBtn.textContent = 'Salva'; }, 1400);
+});
+
+addChildAgeBtn?.addEventListener('click', () => {
+  if (draftChildrenAges.length >= 4) return;
+  draftChildrenAges.push(6);
+  renderDraftChildrenAges();
+});
+
+newGroupChildrenAges?.addEventListener('input', (e) => {
+  const idx = e.target.dataset.childAgeIdx;
+  if (idx === undefined) return;
+  draftChildrenAges[Number(idx)] = Math.min(17, Math.max(0, Number(e.target.value || 0)));
+});
+
+newGroupChildrenAges?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-remove-child-idx]');
+  if (!btn) return;
+  draftChildrenAges.splice(Number(btn.dataset.removeChildIdx), 1);
+  renderDraftChildrenAges();
+});
+
+newGroupForm?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = newGroupNameInput.value.trim();
+  if (!name) return;
+  const id = `grp-${Date.now()}`;
+  travelerProfile.groups.push({
+    id,
+    name,
+    adults: Number(newGroupAdultsInput.value || 2),
+    childrenAges: [...draftChildrenAges]
+  });
+  travelerProfile.activeGroupId = id;
+  draftChildrenAges = [];
+  newGroupNameInput.value = '';
+  renderDraftChildrenAges();
+  renderTravelerProfileUI();
+  applyProfileToSearchForm();
+  persistTravelerProfile();
+});
+
+savedGroupsList?.addEventListener('click', (e) => {
+  const actBtn = e.target.closest('[data-activate-group]');
+  if (actBtn) {
+    travelerProfile.activeGroupId = actBtn.dataset.activateGroup;
+    renderTravelerProfileUI();
+    applyProfileToSearchForm();
+    persistTravelerProfile();
+    return;
+  }
+  const delBtn = e.target.closest('[data-delete-group]');
+  if (delBtn) {
+    const id = delBtn.dataset.deleteGroup;
+    travelerProfile.groups = travelerProfile.groups.filter((g) => g.id !== id);
+    if (travelerProfile.activeGroupId === id) {
+      travelerProfile.activeGroupId = travelerProfile.groups[0]?.id || '';
+    }
+    renderTravelerProfileUI();
+    applyProfileToSearchForm();
+    persistTravelerProfile();
+  }
+});
+
+// ==================== ITALIAN CALENDAR ====================
+const calController = createItalianCalendarController({
+  dialogEl: document.getElementById('italianCalendarDialog'),
+  gridEl: document.getElementById('calGrid'),
+  monthLabelEl: document.getElementById('calMonthLabel'),
+  holidaysListEl: document.getElementById('calHolidaysList'),
+  selectionSummaryEl: document.getElementById('calSelectionSummary'),
+  flexSelectEl: document.getElementById('calFlexSelect'),
+  prevBtn: document.getElementById('calPrevMonthBtn'),
+  nextBtn: document.getElementById('calNextMonthBtn'),
+  confirmBtn: document.getElementById('calConfirmBtn'),
+  closeBtn: document.getElementById('calCloseBtn')
+});
+
+document.getElementById('openCalendarBtn')?.addEventListener('click', () => {
+  const roundTrip = document.querySelector('input[name="tripType"]:checked')?.value !== 'oneway';
+  const flexEl = document.getElementById('flexDaysInput');
+  calController.open({
+    initialStart: departureDateInput.value,
+    initialEnd: returnDateInput.value,
+    roundTrip,
+    initialFlex: Number(flexEl?.value || 0),
+    onConfirm: ({ startIso, endIso, flexDays }) => {
+      if (startIso) departureDateInput.value = startIso;
+      if (roundTrip && endIso) returnDateInput.value = endIso;
+      if (flexEl) flexEl.value = String(flexDays);
+    }
+  });
+});
+
 // ==================== INIT ====================
 initDates();
 setupTripToggle();
@@ -1381,6 +1704,14 @@ setupAutocomplete(originInput, originSuggestions);
 setupAutocomplete(destinationInput, destinationSuggestions);
 setupAutocomplete(hotelCityInput, hotelCitySuggestions);
 setupAutocomplete(activityCityInput, activityCitySuggestions);
+if (defaultOriginInput && defaultOriginSuggestions) {
+  setupAutocomplete(defaultOriginInput, defaultOriginSuggestions);
+}
+renderTravelerProfileUI();
+applyProfileToSearchForm();
 renderRecentSearches();
 renderItinerary();
-bootstrapSupabase();
+bootstrapSupabase().then(() => syncProfileFromCloud());
+onAuthStateChange((user) => {
+  if (user) syncProfileFromCloud();
+});

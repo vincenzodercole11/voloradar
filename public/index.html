@@ -86,6 +86,13 @@
 
               <div class="search-meta-controls">
                 <label class="inline-select">
+                  <span>Gruppo</span>
+                  <select id="travelGroupSelect" aria-label="Gruppo di viaggio">
+                    <option value="">Personalizzato</option>
+                  </select>
+                </label>
+
+                <label class="inline-select">
                   <span>Adulti</span>
                   <select id="passengersInput" name="passengers" aria-label="Numero adulti">
                     <option value="1" selected>1 adulto</option>
@@ -99,7 +106,7 @@
 
                 <label class="inline-select">
                   <span>Bambini</span>
-                  <select id="childrenInput" name="children" aria-label="Numero bambini (2-11 anni)">
+                  <select id="childrenInput" name="children" aria-label="Numero bambini (0-17 anni)">
                     <option value="0" selected>0 bambini</option>
                     <option value="1">1 bambino</option>
                     <option value="2">2 bambini</option>
@@ -117,6 +124,17 @@
                     <option value="FIRST">First</option>
                   </select>
                 </label>
+
+                <label class="inline-select">
+                  <span>Flessibilità</span>
+                  <select id="flexDaysInput" aria-label="Ricerca flessibile">
+                    <option value="0" selected>Date esatte</option>
+                    <option value="1">± 1 giorno</option>
+                    <option value="3">± 3 giorni</option>
+                  </select>
+                </label>
+
+                <button type="button" id="openCalendarBtn" class="btn-outline btn-sm">📅 Calendario rossi</button>
               </div>
             </div>
 
@@ -175,6 +193,8 @@
           <span class="metasearch-label">Confronta:</span>
           <div id="metaLinksContainer" class="metasearch-links"></div>
         </div>
+
+        <div id="flexResultsBar" class="flex-results-bar" hidden></div>
 
         <div id="demoNoticeBanner" class="notice-banner" hidden>
           <div class="notice-content">
@@ -559,6 +579,40 @@
           </form>
         </div>
 
+        <section id="travelerProfileSection" class="profile-section">
+          <h3>Preferenze &amp; Gruppi di Viaggio</h3>
+          <div class="field-group autocomplete-wrapper" style="margin-bottom:10px;">
+            <label for="defaultOriginInput">Città di partenza preferita (default)</label>
+            <div style="display:flex;gap:8px;">
+              <input type="text" id="defaultOriginInput" placeholder="Es. Roma (ROM), Bari (BRI)" autocomplete="off" />
+              <button type="button" id="saveDefaultOriginBtn" class="btn-outline btn-sm">Salva</button>
+            </div>
+            <ul id="defaultOriginSuggestions" class="suggestions-list" role="listbox" hidden></ul>
+          </div>
+
+          <div class="groups-manager">
+            <strong style="font-size:0.86rem;">Gruppi salvati (adulti + bambini con età)</strong>
+            <div id="savedGroupsList" class="saved-groups-list"></div>
+            <form id="newGroupForm" class="new-group-form">
+              <input type="text" id="newGroupNameInput" placeholder="Nome gruppo (es. Famiglia)" required />
+              <div class="new-group-counts">
+                <label class="inline-select">
+                  <span>Adulti</span>
+                  <select id="newGroupAdultsInput">
+                    <option value="1">1</option>
+                    <option value="2" selected>2</option>
+                    <option value="3">3</option>
+                    <option value="4">4</option>
+                  </select>
+                </label>
+                <button type="button" id="addChildAgeBtn" class="btn-outline btn-sm">+ Bambino (età)</button>
+              </div>
+              <div id="newGroupChildrenAges" class="children-ages-row"></div>
+              <button type="submit" class="btn-primary" style="height:38px;">Salva gruppo</button>
+            </form>
+          </div>
+        </section>
+
         <details class="supabase-config-details">
           <summary>Configurazione Supabase (URL &amp; Anon Key)</summary>
           <form id="supabaseConfigForm" class="auth-form" style="margin-top:10px;">
@@ -580,7 +634,37 @@
     </div>
   </dialog>
 
-  <script src="./js/env.js?v=20270102c"></script>
-  <script type="module" src="./js/app.js?v=20270102c"></script>
+  <dialog id="italianCalendarDialog" class="modal-dialog" aria-labelledby="calDialogTitle">
+    <div class="modal-box cal-modal-box">
+      <div class="modal-header">
+        <h2 id="calDialogTitle">Calendario Date &amp; Giorni Rossi Italiani</h2>
+        <button type="button" id="calCloseBtn" class="btn-icon" aria-label="Chiudi">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="cal-nav-row">
+          <button type="button" id="calPrevMonthBtn" class="btn-outline btn-sm" aria-label="Mese precedente">‹</button>
+          <strong id="calMonthLabel">Gennaio 2027</strong>
+          <button type="button" id="calNextMonthBtn" class="btn-outline btn-sm" aria-label="Mese successivo">›</button>
+        </div>
+        <div id="calGrid" class="cal-grid"></div>
+        <div id="calHolidaysList" class="cal-holidays-list"></div>
+        <div class="cal-footer-controls">
+          <div id="calSelectionSummary" class="cal-selection-summary"></div>
+          <label class="inline-select">
+            <span>Flessibilità</span>
+            <select id="calFlexSelect">
+              <option value="0">Date esatte</option>
+              <option value="1">± 1 giorno</option>
+              <option value="3">± 3 giorni</option>
+            </select>
+          </label>
+        </div>
+        <button type="button" id="calConfirmBtn" class="btn-primary" style="margin-top:12px;">Applica date</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="./js/env.js?v=20270102g"></script>
+  <script type="module" src="./js/app.js?v=20270102g"></script>
 </body>
 </html>

@@ -66,6 +66,15 @@ async function runTests() {
   const activities = searchActivitiesLocal({ cityCode: 'LHR', cityName: 'Londra' });
   assert.ok(activities.length >= 5, 'Should return curated London activities');
 
+  // 5. Italian holidays & red days
+  const { getItalianHolidaysMap, getItalianRedDayInfo, addDaysIso } = await import('../public/js/italianCalendar.js');
+  const holidays2027 = getItalianHolidaysMap(2027);
+  assert.equal(holidays2027['2027-03-28'], 'Pasqua');
+  assert.equal(holidays2027['2027-03-29'], "Lunedì dell'Angelo (Pasquetta)");
+  assert.equal(holidays2027['2027-04-25'], 'Festa della Liberazione');
+  assert.equal(getItalianRedDayInfo('2027-05-01').isRed, true);
+  assert.equal(addDaysIso('2027-03-25', 3), '2027-03-28');
+
   console.log('All VoloRadar GitHub Pages + Travel Engine tests passed!');
 }
 
