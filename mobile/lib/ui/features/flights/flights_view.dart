@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../../core/city_airport_data.dart';
 import '../trip/trip_view_model.dart';
 import 'flights_view_model.dart';
 
@@ -17,8 +18,8 @@ class FlightsView extends StatefulWidget {
 }
 
 class _FlightsViewState extends State<FlightsView> {
-  final _originCtrl = TextEditingController(text: 'FCO');
-  final _destCtrl = TextEditingController(text: 'CDG');
+  String _originInput = 'Roma (ROM)';
+  String _destInput = 'Parigi (PAR)';
   final _depCtrl = TextEditingController(text: '2027-02-15');
   final _retCtrl = TextEditingController(text: '2027-02-18');
   int _adults = 1;
@@ -26,8 +27,6 @@ class _FlightsViewState extends State<FlightsView> {
 
   @override
   void dispose() {
-    _originCtrl.dispose();
-    _destCtrl.dispose();
     _depCtrl.dispose();
     _retCtrl.dispose();
     super.dispose();
@@ -35,12 +34,64 @@ class _FlightsViewState extends State<FlightsView> {
 
   void _runSearch() {
     widget.viewModel.search(
-      origin: _originCtrl.text,
-      destination: _destCtrl.text,
+      origin: extractCityOrIataCode(_originInput),
+      destination: extractCityOrIataCode(_destInput),
       departureDate: _depCtrl.text,
       returnDate: _retCtrl.text.trim().isEmpty ? null : _retCtrl.text.trim(),
       passengers: _adults,
       children: _children,
+    );
+  }
+
+  Widget _buildCityField({
+    required String label,
+    required String initialValue,
+    required ValueChanged<String> onChanged,
+  }) {
+    return Autocomplete<CityAirportOption>(
+      initialValue: TextEditingValue(text: initialValue),
+      displayStringForOption: (o) => o.displayLabel,
+      optionsBuilder: (textEditingValue) => filterCityAirports(textEditingValue.text),
+      onSelected: (option) => onChanged(option.displayLabel),
+      fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) {
+        return TextField(
+          controller: controller,
+          focusNode: focusNode,
+          onChanged: onChanged,
+          decoration: InputDecoration(
+            labelText: label,
+            hintText: 'Es. Roma, Milano, Parigi...',
+            border: const OutlineInputBorder(),
+            isDense: true,
+          ),
+        );
+      },
+      optionsViewBuilder: (context, onSelected, options) {
+        return Align(
+          alignment: Alignment.topLeft,
+          child: Material(
+            elevation: 4,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 240, maxWidth: 320),
+              child: ListView.builder(
+                padding: EdgeInsets.zero,
+                shrinkWrap: true,
+                itemCount: options.length,
+                itemBuilder: (context, index) {
+                  final o = options.elementAt(index);
+                  return ListTile(
+                    dense: true,
+                    leading: Icon(o.isCity ? Icons.location_city : Icons.flight_takeoff, size: 18),
+                    title: Text(o.displayLabel),
+                    subtitle: Text(o.subtitle),
+                    onTap: () => onSelected(o),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -73,26 +124,18 @@ class _FlightsViewState extends State<FlightsView> {
                         Row(
                           children: [
                             Expanded(
-                              child: TextField(
-                                controller: _originCtrl,
-                                textCapitalization: TextCapitalization.characters,
-                                decoration: const InputDecoration(
-                                  labelText: 'Da (IATA)',
-                                  border: OutlineInputBorder(),
-                                  isDense: true,
-                                ),
+                              child: _buildCityField(
+                                label: 'Da (Città o aeroporto)',
+                                initialValue: _originInput,
+                                onChanged: (v) => _originInput = v,
                               ),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
-                              child: TextField(
-                                controller: _destCtrl,
-                                textCapitalization: TextCapitalization.characters,
-                                decoration: const InputDecoration(
-                                  labelText: 'A (IATA)',
-                                  border: OutlineInputBorder(),
-                                  isDense: true,
-                                ),
+                              child: _buildCityField(
+                                label: 'A (Città o aeroporto)',
+                                initialValue: _destInput,
+                                onChanged: (v) => _destInput = v,
                               ),
                             ),
                           ],

@@ -1,4 +1,13 @@
 export const AIRPORTS = [
+  // Città (tutti gli aeroporti)
+  { iata: 'ROM', city: 'Roma', name: 'Tutti gli aeroporti (FCO, CIA)', country: 'Italia', isCity: true },
+  { iata: 'MIL', city: 'Milano', name: 'Tutti gli aeroporti (MXP, LIN, BGY)', country: 'Italia', isCity: true },
+  { iata: 'VCE', city: 'Venezia', name: 'Tutti gli aeroporti (VCE, TSF)', country: 'Italia', isCity: true },
+  { iata: 'PAR', city: 'Parigi', name: 'Tutti gli aeroporti (CDG, ORY, BVA)', country: 'Francia', isCity: true },
+  { iata: 'LON', city: 'Londra', name: 'Tutti gli aeroporti (LHR, LGW, STN, LTN)', country: 'Regno Unito', isCity: true },
+  { iata: 'NYC', city: 'New York', name: 'Tutti gli aeroporti (JFK, EWR, LGA)', country: 'USA', isCity: true },
+  { iata: 'TYO', city: 'Tokyo', name: 'Tutti gli aeroporti (HND, NRT)', country: 'Giappone', isCity: true },
+  { iata: 'STO', city: 'Stoccolma', name: 'Tutti gli aeroporti (ARN, BMA)', country: 'Svezia', isCity: true },
   // Italia
   { iata: 'FCO', city: 'Roma', name: 'Leonardo da Vinci - Fiumicino', country: 'Italia' },
   { iata: 'CIA', city: 'Roma', name: 'Ciampino', country: 'Italia' },
