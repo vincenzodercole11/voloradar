@@ -105,15 +105,18 @@ export const AIRPORTS = [
 ];
 
 export function findAirports(query) {
-  const q = (query || '').trim().toLowerCase();
-  if (!q) return AIRPORTS.slice(0, 8);
+  const raw = (query || '').trim();
+  const q = raw.toLowerCase();
+  if (!q || /^[^()]+\([a-z]{3}\)$/i.test(raw)) {
+    return AIRPORTS.slice(0, 10);
+  }
   return AIRPORTS.filter(
     (a) =>
       a.iata.toLowerCase().includes(q) ||
       a.city.toLowerCase().includes(q) ||
       a.name.toLowerCase().includes(q) ||
       a.country.toLowerCase().includes(q)
-  ).slice(0, 8);
+  ).slice(0, 10);
 }
 
 export function extractIata(inputVal, datasetIata) {

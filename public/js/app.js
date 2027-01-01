@@ -268,7 +268,7 @@ function setupAutocomplete(inputEl, listEl) {
         (a) => `
       <li class="suggestion-item" role="option" data-iata="${a.iata}" data-city="${a.city}" data-label="${a.city} (${a.iata})">
         <div>
-          <div class="suggestion-city">${a.city}</div>
+          <div class="suggestion-city">${a.city}${a.isCity ? ' <span class="badge badge-direct">Città</span>' : ''}</div>
           <div class="suggestion-airport">${a.name} · ${a.country}</div>
         </div>
         <span class="suggestion-iata">${a.iata}</span>
@@ -278,7 +278,7 @@ function setupAutocomplete(inputEl, listEl) {
     listEl.hidden = false;
   }
 
-  inputEl.addEventListener('focus', () => render(inputEl.value));
+  inputEl.addEventListener('focus', () => render(inputEl.dataset.iata ? '' : inputEl.value));
   inputEl.addEventListener('input', () => {
     inputEl.dataset.iata = '';
     render(inputEl.value);
