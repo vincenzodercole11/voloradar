@@ -1,4 +1,17 @@
 import { findAirports, extractIata } from './airports.js';
+import { searchFlightsLocal, searchHotelsLocal, searchActivitiesLocal } from './travelEngine.js';
+import {
+  initSupabase,
+  getSupabaseStatus,
+  saveLocalSupabaseConfig,
+  onAuthStateChange,
+  signInWithEmail,
+  signUpWithEmail,
+  signOutUser,
+  fetchUserTrips,
+  saveTripToCloud,
+  deleteTripFromCloud
+} from './supabaseClient.js';
 
 const RECENT_KEY = 'voloradar_recent_searches_v1';
 const TRIP_KEY = 'voloradar_trip_v1';
@@ -9,7 +22,6 @@ const state = {
   sortBy: 'price',
   metaLinks: [],
   lastQuery: null,
-  providers: [],
 
   allHotels: [],
   hotelSortBy: 'price',
@@ -19,6 +31,8 @@ const state = {
   allActivities: [],
   lastActivityQuery: null,
 
+  user: null,
+  cloudTrips: [],
   trip: loadTrip()
 };
 
@@ -133,14 +147,31 @@ const copyItineraryBtn = document.getElementById('copyItineraryBtn');
 const printItineraryBtn = document.getElementById('printItineraryBtn');
 const clearItineraryBtn = document.getElementById('clearItineraryBtn');
 
-// Modal & Status
+// Cloud Trips & Auth Modal
+const cloudTripsBar = document.getElementById('cloudTripsBar');
+const tripTitleInput = document.getElementById('tripTitleInput');
+const cloudTripsSelect = document.getElementById('cloudTripsSelect');
+const saveCloudTripBtn = document.getElementById('saveCloudTripBtn');
+const newCloudTripBtn = document.getElementById('newCloudTripBtn');
+const deleteCloudTripBtn = document.getElementById('deleteCloudTripBtn');
+
 const providerStatusPill = document.getElementById('providerStatusPill');
 const providerStatusText = document.getElementById('providerStatusText');
-const activeProvidersDetail = document.getElementById('activeProvidersDetail');
-const apiModal = document.getElementById('apiModal');
-const openApiModalBtn = document.getElementById('openApiModalBtn');
-const closeApiModalBtn = document.getElementById('closeApiModalBtn');
-const bannerConfigBtn = document.getElementById('bannerConfigBtn');
+const openAuthModalBtn = document.getElementById('openAuthModalBtn');
+const authModal = document.getElementById('authModal');
+const closeAuthModalBtn = document.getElementById('closeAuthModalBtn');
+const authUserView = document.getElementById('authUserView');
+const authUserEmail = document.getElementById('authUserEmail');
+const signOutBtn = document.getElementById('signOutBtn');
+const authLoginView = document.getElementById('authLoginView');
+const authForm = document.getElementById('authForm');
+const authEmailInput = document.getElementById('authEmailInput');
+const authPasswordInput = document.getElementById('authPasswordInput');
+const authSubmitBtn = document.getElementById('authSubmitBtn');
+const authFeedback = document.getElementById('authFeedback');
+const supabaseConfigForm = document.getElementById('supabaseConfigForm');
+const sbUrlInput = document.getElementById('sbUrlInput');
+const sbAnonKeyInput = document.getElementById('sbAnonKeyInput');
 
 // ==================== NAVIGATION ====================
 function switchTab(tabId) {
@@ -265,29 +296,75 @@ function syncTripDatesToDays(startDate, endDate) {
   saveTrip();
 }
 
-// ==================== PROVIDER STATUS ====================
-async function fetchProviderStatus() {
-  try {
-    const res = await fetch('/api/search?status=1');
-    if (!res.ok) throw new Error();
-    const data = await res.json();
-    state.providers = data.providers || [];
-    const liveProviders = state.providers.filter((p) => p.configured);
-    if (liveProviders.length > 0) {
-      providerStatusPill.className = 'status-pill live';
-      providerStatusText.textContent = `${liveProviders.length} API live`;
-    } else {
-      providerStatusPill.className = 'status-pill demo';
-      providerStatusText.textContent = 'Modalità Demo';
-    }
-    activeProvidersDetail.innerHTML = `
-      <strong>Stato server:</strong>
-      ${state.providers.map((p) => `${p.name}: <strong>${p.configured ? 'Attivo' : 'Non configurato'}</strong>`).join(' · ')}
-    `;
-  } catch {
-    providerStatusPill.className = 'status-pill demo';
-    providerStatusText.textContent = 'Locale / Demo';
+// ==================== SUPABASE AUTH & CLOUD TRIPS ====================
+function showAuthFeedback(msg, isError = false) {
+  authFeedback.hidden = false;
+  authFeedback.textContent = msg;
+  authFeedback.classList.toggle('error', isError);
+}
+
+function renderCloudTripsSelect() {
+  if (!state.user) {
+    cloudTripsBar.hidden = true;
+    return;
   }
+  cloudTripsBar.hidden = false;
+  tripTitleInput.value = state.trip.title || 'Il mio Viaggio';
+  const options = [
+    `<option value="">-- Seleziona un viaggio salvato (${state.cloudTrips.length}) --</option>`,
+    ...state.cloudTrips.map(
+      (t) => `<option value="${t.id}" ${state.trip.cloudId === t.id ? 'selected' : ''}>${t.title || 'Viaggio senza nome'}${t.destination ? ` (${t.destination})` : ''}</option>`
+    )
+  ];
+  cloudTripsSelect.innerHTML = options.join('');
+}
+
+async function refreshCloudTrips() {
+  if (!state.user) {
+    state.cloudTrips = [];
+    renderCloudTripsSelect();
+    return;
+  }
+  try {
+    state.cloudTrips = await fetchUserTrips(state.user.id);
+    renderCloudTripsSelect();
+  } catch (err) {
+    console.error('Errore caricamento viaggi Supabase:', err);
+  }
+}
+
+function updateAuthUI() {
+  const status = getSupabaseStatus();
+  if (status.url) sbUrlInput.value = status.url;
+  if (status.anonKey) sbAnonKeyInput.value = status.anonKey;
+
+  if (state.user) {
+    providerStatusPill.className = 'status-pill live';
+    providerStatusText.textContent = 'Cloud attivo';
+    openAuthModalBtn.textContent = state.user.email.split('@')[0];
+    authUserView.hidden = false;
+    authLoginView.hidden = true;
+    authUserEmail.textContent = state.user.email;
+    cloudTripsBar.hidden = false;
+    refreshCloudTrips();
+  } else {
+    providerStatusPill.className = status.configured ? 'status-pill demo' : 'status-pill';
+    providerStatusText.textContent = status.configured ? 'Supabase pronto' : 'Locale';
+    openAuthModalBtn.textContent = 'Accedi';
+    authUserView.hidden = true;
+    authLoginView.hidden = false;
+    cloudTripsBar.hidden = true;
+  }
+}
+
+async function bootstrapSupabase() {
+  const { user } = await initSupabase();
+  state.user = user;
+  updateAuthUI();
+  onAuthStateChange((newUser) => {
+    state.user = newUser;
+    updateAuthUI();
+  });
 }
 
 // ==================== FLIGHTS ====================
@@ -591,20 +668,16 @@ async function handleFlightSearch(e) {
   searchSubmitBtn.disabled = true;
 
   try {
-    const params = new URLSearchParams({
+    state.allFlights = searchFlightsLocal({
       origin,
       destination,
       departureDate,
-      passengers,
-      children,
-      cabin,
-      ...(returnDate ? { returnDate } : {})
+      returnDate,
+      passengers: Number(passengers),
+      children: Number(children),
+      cabin
     });
-    const res = await fetch(`/api/search?${params.toString()}`);
-    if (!res.ok) throw new Error(`Errore HTTP ${res.status}`);
-    const data = await res.json();
-    state.allFlights = data.flights || [];
-    demoNoticeBanner.hidden = !data.demoMode;
+    demoNoticeBanner.hidden = true;
     populateDynamicFilters(state.allFlights);
     applyFiltersAndSort();
   } catch (err) {
@@ -738,11 +811,14 @@ async function handleHotelSearch(e) {
   hotelSearchBtn.disabled = true;
 
   try {
-    const params = new URLSearchParams({ cityCode, cityName, checkIn, checkOut, guests, children, rooms });
-    const res = await fetch(`/api/hotels?${params.toString()}`);
-    if (!res.ok) throw new Error(`Errore HTTP ${res.status}`);
-    const data = await res.json();
-    state.allHotels = data.hotels || [];
+    state.allHotels = searchHotelsLocal({
+      cityCode,
+      cityName,
+      checkIn,
+      checkOut,
+      children: Number(children),
+      rooms: Number(rooms)
+    });
     const maxNight = Math.max(250, ...state.allHotels.map((h) => h.pricePerNight));
     hotelMaxPriceRange.max = String(maxNight);
     hotelMaxPriceRange.value = String(maxNight);
@@ -848,10 +924,7 @@ async function handleActivitySearch(e) {
   activitySearchBtn.disabled = true;
 
   try {
-    const res = await fetch(`/api/activities?${new URLSearchParams({ cityCode, cityName }).toString()}`);
-    if (!res.ok) throw new Error(`Errore HTTP ${res.status}`);
-    const data = await res.json();
-    state.allActivities = data.activities || [];
+    state.allActivities = searchActivitiesLocal({ cityCode, cityName });
     renderActivities();
   } catch (err) {
     activitiesGrid.innerHTML = `<div class="error-state">Errore caricamento attività: ${err.message}</div>`;
@@ -1094,10 +1167,131 @@ clearItineraryBtn.addEventListener('click', () => {
   saveTrip();
 });
 
-openApiModalBtn.addEventListener('click', () => apiModal.showModal());
-bannerConfigBtn.addEventListener('click', () => apiModal.showModal());
-closeApiModalBtn.addEventListener('click', () => apiModal.close());
-apiModal.addEventListener('click', (e) => { if (e.target === apiModal) apiModal.close(); });
+openAuthModalBtn.addEventListener('click', () => {
+  authFeedback.hidden = true;
+  authModal.showModal();
+});
+closeAuthModalBtn.addEventListener('click', () => authModal.close());
+authModal.addEventListener('click', (e) => { if (e.target === authModal) authModal.close(); });
+
+document.querySelectorAll('input[name="authMode"]').forEach((r) => {
+  r.addEventListener('change', () => {
+    const mode = document.querySelector('input[name="authMode"]:checked')?.value || 'login';
+    authSubmitBtn.textContent = mode === 'signup' ? 'Crea account' : 'Accedi';
+  });
+});
+
+authForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const mode = document.querySelector('input[name="authMode"]:checked')?.value || 'login';
+  const email = authEmailInput.value.trim();
+  const password = authPasswordInput.value;
+  authSubmitBtn.disabled = true;
+  authFeedback.hidden = true;
+
+  try {
+    if (mode === 'signup') {
+      const res = await signUpWithEmail(email, password);
+      if (res?.user && !res?.session) {
+        showAuthFeedback('Registrazione completata! Controlla la tua email per confermare l\'account.');
+      } else {
+        showAuthFeedback('Account creato e connesso!');
+        authModal.close();
+      }
+    } else {
+      await signInWithEmail(email, password);
+      authModal.close();
+    }
+  } catch (err) {
+    showAuthFeedback(err.message || 'Errore autenticazione.', true);
+  } finally {
+    authSubmitBtn.disabled = false;
+  }
+});
+
+signOutBtn.addEventListener('click', async () => {
+  await signOutUser();
+  state.user = null;
+  updateAuthUI();
+  authModal.close();
+});
+
+supabaseConfigForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  saveLocalSupabaseConfig(sbUrlInput.value, sbAnonKeyInput.value);
+  await bootstrapSupabase();
+  showAuthFeedback('Configurazione Supabase salvata!');
+});
+
+tripTitleInput.addEventListener('input', () => {
+  state.trip.title = tripTitleInput.value;
+  saveTrip();
+});
+
+saveCloudTripBtn.addEventListener('click', async () => {
+  if (!state.user) return;
+  saveCloudTripBtn.disabled = true;
+  saveCloudTripBtn.textContent = 'Salvataggio...';
+  try {
+    const payload = {
+      ...state.trip,
+      title: tripTitleInput.value.trim() || 'Il mio Viaggio',
+      origin: state.lastQuery?.origin || state.trip.flight?.outbound?.origin || null,
+      destination: state.lastQuery?.destination || state.trip.flight?.outbound?.destination || null,
+      departureDate: state.lastQuery?.departureDate || null,
+      returnDate: state.lastQuery?.returnDate || null
+    };
+    const saved = await saveTripToCloud(state.user.id, payload);
+    if (saved) {
+      state.trip.cloudId = saved.id;
+      state.trip.title = saved.title;
+      saveTrip();
+      await refreshCloudTrips();
+      saveCloudTripBtn.textContent = 'Salvato ✓';
+      setTimeout(() => { saveCloudTripBtn.textContent = 'Salva su Supabase'; }, 1500);
+    }
+  } catch (err) {
+    alert(`Errore salvataggio Supabase: ${err.message}`);
+    saveCloudTripBtn.textContent = 'Salva su Supabase';
+  } finally {
+    saveCloudTripBtn.disabled = false;
+  }
+});
+
+cloudTripsSelect.addEventListener('change', () => {
+  const id = cloudTripsSelect.value;
+  if (!id) return;
+  const found = state.cloudTrips.find((t) => t.id === id);
+  if (!found) return;
+  state.trip = {
+    cloudId: found.id,
+    title: found.title || 'Il mio Viaggio',
+    flight: found.flight_json || null,
+    hotel: found.hotel_json || null,
+    days: Array.isArray(found.days_json) && found.days_json.length ? found.days_json : defaultDays()
+  };
+  saveTrip();
+  tripTitleInput.value = state.trip.title;
+});
+
+newCloudTripBtn.addEventListener('click', () => {
+  state.trip = { cloudId: null, title: 'Nuovo Viaggio', flight: null, hotel: null, days: defaultDays() };
+  saveTrip();
+  renderCloudTripsSelect();
+});
+
+deleteCloudTripBtn.addEventListener('click', async () => {
+  if (!state.user || !state.trip.cloudId) return;
+  if (!confirm('Eliminare questo viaggio da Supabase?')) return;
+  try {
+    await deleteTripFromCloud(state.user.id, state.trip.cloudId);
+    state.trip = { cloudId: null, title: 'Il mio Viaggio', flight: null, hotel: null, days: defaultDays() };
+    saveTrip();
+    await refreshCloudTrips();
+  } catch (err) {
+    alert(`Errore eliminazione: ${err.message}`);
+  }
+});
 
 searchForm.addEventListener('submit', handleFlightSearch);
 hotelSearchForm.addEventListener('submit', handleHotelSearch);
@@ -1112,4 +1306,4 @@ setupAutocomplete(hotelCityInput, hotelCitySuggestions);
 setupAutocomplete(activityCityInput, activityCitySuggestions);
 renderRecentSearches();
 renderItinerary();
-fetchProviderStatus();
+bootstrapSupabase();

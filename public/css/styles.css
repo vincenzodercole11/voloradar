@@ -1352,6 +1352,76 @@ input[type='range'] {
   color: var(--primary-hover);
 }
 
+.cloud-trips-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  margin-bottom: 18px;
+}
+
+.cloud-trips-left,
+.cloud-trips-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.trip-title-input {
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  min-width: 220px;
+}
+
+.cloud-select {
+  height: 38px !important;
+  width: auto !important;
+  min-width: 190px;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.auth-feedback {
+  font-size: 0.84rem;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--primary-soft);
+  color: var(--primary-hover);
+}
+
+.auth-feedback.error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.supabase-config-details {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 0.86rem;
+}
+
+.supabase-config-details summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
 .site-footer {
   border-top: 1px solid var(--border);
   background: var(--surface);
