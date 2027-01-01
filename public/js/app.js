@@ -1,4 +1,4 @@
-import { findAirports, extractIata } from './airports.js?v=20270102j';
+import { findAirports, extractIata } from './airports.js?v=20270102k';
 import {
   searchFlightsLocal,
   searchHotelsLocal,
@@ -6,7 +6,7 @@ import {
   searchFlightsWithFallback,
   searchHotelsWithFallback,
   searchActivitiesWithFallback
-} from './travelEngine.js?v=20270102j';
+} from './travelEngine.js?v=20270102k';
 import {
   initSupabase,
   getSupabaseStatus,
@@ -21,8 +21,8 @@ import {
   deleteTripFromCloud,
   fetchTravelerProfile,
   saveTravelerProfile
-} from './supabaseClient.js?v=20270102j';
-import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102j';
+} from './supabaseClient.js?v=20270102k';
+import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102k';
 
 const RECENT_KEY = 'voloradar_recent_searches_v1';
 const TRIP_KEY = 'voloradar_trip_v1';
@@ -395,7 +395,7 @@ function updateAuthUI() {
     refreshCloudTrips();
   } else {
     providerStatusPill.className = status.configured ? 'status-pill demo' : 'status-pill';
-    providerStatusText.textContent = status.configured ? 'Supabase pronto' : 'Locale';
+    providerStatusText.textContent = status.configured ? 'Cloud pronto' : 'Locale';
     openAuthModalBtn.textContent = 'Accedi';
     authUserView.hidden = true;
     authLoginView.hidden = false;
@@ -1357,7 +1357,7 @@ signOutBtn.addEventListener('click', async () => {
   authModal.close();
 });
 
-supabaseConfigForm.addEventListener('submit', async (e) => {
+supabaseConfigForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
   saveLocalSupabaseConfig(sbUrlInput.value, sbAnonKeyInput.value);
   await bootstrapSupabase();

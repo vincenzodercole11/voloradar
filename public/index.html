@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/styles.css?v=20270102j" />
+  <link rel="stylesheet" href="./css/styles.css?v=20270102k" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <meta name="theme-color" content="#0284c7" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -577,13 +577,13 @@
   <dialog id="authModal" class="modal-dialog" aria-labelledby="authModalTitle">
     <div class="modal-box">
       <div class="modal-header">
-        <h2 id="authModalTitle">Account &amp; Sync Multi-Utente (Supabase)</h2>
+        <h2 id="authModalTitle">Account &amp; Preferenze</h2>
         <button type="button" id="closeAuthModalBtn" class="btn-icon" aria-label="Chiudi">&times;</button>
       </div>
       <div class="modal-body">
         <div id="authUserView" hidden>
           <p>Connesso come <strong id="authUserEmail"></strong></p>
-          <p class="muted-text">I tuoi viaggi vengono salvati su Supabase e protetti da Row Level Security: solo tu puoi vederli e modificarli.</p>
+          <p class="muted-text">I tuoi viaggi e le tue preferenze sono sincronizzati in sicurezza nel cloud.</p>
           <button type="button" id="signOutBtn" class="btn-outline" style="margin-top:10px;">Esci dall'account</button>
         </div>
 
@@ -651,29 +651,11 @@
             </form>
           </div>
         </section>
-
-        <details class="supabase-config-details">
-          <summary>Configurazione Supabase (URL &amp; Anon Key)</summary>
-          <form id="supabaseConfigForm" class="auth-form" style="margin-top:10px;">
-            <div class="field-group">
-              <label for="sbUrlInput">Supabase Project URL</label>
-              <input type="url" id="sbUrlInput" placeholder="https://xyzcompany.supabase.co" />
-            </div>
-            <div class="field-group">
-              <label for="sbAnonKeyInput">Supabase Anon Public Key</label>
-              <input type="text" id="sbAnonKeyInput" placeholder="eyJhbGciOi..." />
-            </div>
-            <button type="submit" class="btn-outline btn-sm">Salva configurazione e ricarica</button>
-          </form>
-          <p class="muted-text" style="margin-top:8px;">
-            Esegui <code>supabase/schema.sql</code> nell'SQL Editor di Supabase. Puoi anche impostare <code>SUPABASE_URL</code> e <code>SUPABASE_ANON_KEY</code> nei GitHub Repository Secrets.
-          </p>
-        </details>
       </div>
     </div>
   </dialog>
 
-  <script src="./js/env.js?v=20270102j"></script>
-  <script type="module" src="./js/app.js?v=20270102j"></script>
+  <script src="./js/env.js?v=20270102k"></script>
+  <script type="module" src="./js/app.js?v=20270102k"></script>
 </body>
 </html>
