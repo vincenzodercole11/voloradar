@@ -1,4 +1,4 @@
-import { findAirports, extractIata } from './airports.js?v=20270102b';
+import { findAirports, extractIata } from './airports.js?v=20270102c';
 import {
   searchFlightsLocal,
   searchHotelsLocal,
@@ -6,7 +6,7 @@ import {
   searchFlightsWithFallback,
   searchHotelsWithFallback,
   searchActivitiesWithFallback
-} from './travelEngine.js?v=20270102b';
+} from './travelEngine.js?v=20270102c';
 import {
   initSupabase,
   getSupabaseStatus,
@@ -698,7 +698,7 @@ async function handleFlightSearch(e) {
   searchSubmitBtn.disabled = true;
 
   try {
-    const { items, isLive } = await searchFlightsWithFallback(
+    const { items, isLive, reason } = await searchFlightsWithFallback(
       {
         origin,
         destination,
@@ -712,6 +712,12 @@ async function handleFlightSearch(e) {
     );
     state.allFlights = items;
     demoNoticeBanner.hidden = isLive;
+    if (!isLive && reason) {
+      const contentEl = demoNoticeBanner.querySelector('.notice-content');
+      if (contentEl) {
+        contentEl.innerHTML = `<strong>Stima locale</strong> (${reason}) — I prezzi mostrati sono stime realistiche, mentre i link esterni aprono ricerche reali.`;
+      }
+    }
     populateDynamicFilters(state.allFlights);
     applyFiltersAndSort();
   } catch (err) {

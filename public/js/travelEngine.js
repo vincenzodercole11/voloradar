@@ -238,10 +238,10 @@ async function callRouteStackProxy(supabaseStatus, action, params) {
   const envCfg = (typeof window !== 'undefined' && window.__VOLORADAR_ENV__) || {};
   const url = (supabaseStatus?.url || envCfg.SUPABASE_URL || '').trim();
   const anonKey = (supabaseStatus?.anonKey || envCfg.SUPABASE_ANON_KEY || '').trim();
-  if (!url || !anonKey) return null;
+  if (!url || !anonKey) return { items: null, reason: 'Configurazione Supabase mancante' };
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
+  const timer = setTimeout(() => controller.abort(), 45000);
   try {
     const res = await fetch(`${url.replace(/\/$/, '')}/functions/v1/routestack-proxy`, {
       method: 'POST',
@@ -253,33 +253,33 @@ async function callRouteStackProxy(supabaseStatus, action, params) {
       body: JSON.stringify({ action, params }),
       signal: controller.signal
     });
-    if (!res.ok) return null;
+    if (!res.ok) return { items: null, reason: `HTTP ${res.status}` };
     const data = await res.json();
     if (data?.ok && Array.isArray(data.items) && data.items.length > 0) {
-      return data.items;
+      return { items: data.items, reason: null };
     }
-    return null;
-  } catch {
-    return null;
+    return { items: null, reason: data?.error || data?.reason || 'Nessun risultato live' };
+  } catch (err) {
+    return { items: null, reason: err?.name === 'AbortError' ? 'Timeout oltre 45s' : (err?.message || 'Errore di rete') };
   } finally {
     clearTimeout(timer);
   }
 }
 
 export async function searchFlightsWithFallback(params, supabaseStatus) {
-  const live = await callRouteStackProxy(supabaseStatus, 'flights', params);
-  if (live) return { items: live, isLive: true };
-  return { items: searchFlightsLocal(params), isLive: false };
+  const { items, reason } = await callRouteStackProxy(supabaseStatus, 'flights', params);
+  if (items) return { items, isLive: true, reason: null };
+  return { items: searchFlightsLocal(params), isLive: false, reason };
 }
 
 export async function searchHotelsWithFallback(params, supabaseStatus) {
-  const live = await callRouteStackProxy(supabaseStatus, 'hotels', params);
-  if (live) return { items: live, isLive: true };
-  return { items: searchHotelsLocal(params), isLive: false };
+  const { items, reason } = await callRouteStackProxy(supabaseStatus, 'hotels', params);
+  if (items) return { items, isLive: true, reason: null };
+  return { items: searchHotelsLocal(params), isLive: false, reason };
 }
 
 export async function searchActivitiesWithFallback(params, supabaseStatus) {
-  const live = await callRouteStackProxy(supabaseStatus, 'activities', params);
-  if (live) return { items: live, isLive: true };
-  return { items: searchActivitiesLocal(params), isLive: false };
+  const { items, reason } = await callRouteStackProxy(supabaseStatus, 'activities', params);
+  if (items) return { items, isLive: true, reason: null };
+  return { items: searchActivitiesLocal(params), isLive: false, reason };
 }
