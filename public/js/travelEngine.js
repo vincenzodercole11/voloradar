@@ -240,7 +240,7 @@ async function callRouteStackProxy(supabaseStatus, action, params) {
   if (!url || !anonKey) return null;
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15000);
+  const timer = setTimeout(() => controller.abort(), 30000);
   try {
     const res = await fetch(`${url.replace(/\/$/, '')}/functions/v1/routestack-proxy`, {
       method: 'POST',
