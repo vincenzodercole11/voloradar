@@ -1,4 +1,4 @@
-import { findAirports, extractIata } from './airports.js?v=20270102i';
+import { findAirports, extractIata } from './airports.js?v=20270102j';
 import {
   searchFlightsLocal,
   searchHotelsLocal,
@@ -6,7 +6,7 @@ import {
   searchFlightsWithFallback,
   searchHotelsWithFallback,
   searchActivitiesWithFallback
-} from './travelEngine.js?v=20270102i';
+} from './travelEngine.js?v=20270102j';
 import {
   initSupabase,
   getSupabaseStatus,
@@ -14,14 +14,15 @@ import {
   onAuthStateChange,
   signInWithEmail,
   signUpWithEmail,
+  signInWithGoogle,
   signOutUser,
   fetchUserTrips,
   saveTripToCloud,
   deleteTripFromCloud,
   fetchTravelerProfile,
   saveTravelerProfile
-} from './supabaseClient.js?v=20270102i';
-import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102i';
+} from './supabaseClient.js?v=20270102j';
+import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102j';
 
 const RECENT_KEY = 'voloradar_recent_searches_v1';
 const TRIP_KEY = 'voloradar_trip_v1';
@@ -1799,6 +1800,23 @@ document.querySelectorAll('input[name="tripType"]').forEach((r) => {
 [travelGroupSelect, passengersInput, childrenInput, cabinInput].forEach((el) => {
   el?.addEventListener('change', updateSearchTriggerLabels);
 });
+
+document.getElementById('googleSignInBtn')?.addEventListener('click', async () => {
+  try {
+    authFeedback.hidden = true;
+    await signInWithGoogle();
+  } catch (err) {
+    authFeedback.hidden = false;
+    authFeedback.className = 'auth-feedback error';
+    authFeedback.textContent = err?.message || 'Accesso Google non disponibile.';
+  }
+});
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
 
 // ==================== INIT ====================
 initDates();

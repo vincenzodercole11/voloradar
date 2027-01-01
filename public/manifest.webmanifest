@@ -1,0 +1,19 @@
+{
+  "name": "VoloRadar — Trip Planner",
+  "short_name": "VoloRadar",
+  "description": "Pianifica voli, hotel e attrazioni con ricerca flessibile e giorni rossi italiani.",
+  "start_url": "/voloradar/",
+  "scope": "/voloradar/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f6f8fb",
+  "theme_color": "#0284c7",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%230284C7'/%3E%3Cpath d='M384 168L291 214L184 120L152 136L227 246L147 286L109 264L85 277L131 328L150 381L176 368L182 323L264 283L301 392L333 376L317 256L406 211C419 205 424 189 418 176C411 165 397 162 384 168Z' fill='white'/%3E%3C/svg%3E",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

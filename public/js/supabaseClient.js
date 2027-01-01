@@ -25,7 +25,14 @@ export async function initSupabase() {
 
   try {
     const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2');
-    supabase = createClient(url, anonKey);
+    supabase = createClient(url, anonKey, {
+      auth: {
+        flowType: 'pkce',
+        detectSessionInUrl: true,
+        persistSession: true,
+        autoRefreshToken: true
+      }
+    });
     supabaseConfig = { configured: true, url, anonKey };
     const { data } = await supabase.auth.getUser();
     return { configured: true, user: data?.user || null };
@@ -62,6 +69,17 @@ export async function signInWithEmail(email, password) {
 export async function signUpWithEmail(email, password) {
   if (!supabase) throw new Error('Supabase non configurato.');
   const { data, error } = await supabase.auth.signUp({ email, password });
+  if (error) throw error;
+  return data;
+}
+
+export async function signInWithGoogle() {
+  if (!supabase) throw new Error('Supabase non configurato.');
+  const redirectTo = `${window.location.origin}${window.location.pathname}`;
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo }
+  });
   if (error) throw error;
   return data;
 }
