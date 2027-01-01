@@ -285,7 +285,13 @@ async function handleHotels(token: string, params: any) {
       providerName: "RouteStack Live",
       isDemo: false,
       name: h.name || h.hotelName || `Hotel ${query}`,
-      area: h.contact?.address?.city || h.address || firstDest.fullName || query,
+      area: String(
+        h.contact?.address?.city?.name ||
+          (typeof h.contact?.address?.city === "string" ? h.contact.address.city : "") ||
+          h.address ||
+          firstDest.fullName ||
+          query,
+      ),
       stars,
       rating: Number.isFinite(ratingRaw) ? Number(ratingRaw.toFixed(1)) : 8.5,
       reviewsCount: Number(h.reviews?.count ?? h.reviewsCount ?? 120),
