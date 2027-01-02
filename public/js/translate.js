@@ -6,6 +6,18 @@ const MAX_BYTES = 450; // il servizio accetta 500 byte per richiesta
 const size = (s) => new TextEncoder().encode(s).length;
 const clean = (s) => s.replace(/\s+/g, ' ').trim();
 
+// Divide un testo lungo in righe, e ogni riga in pezzi (frasi, se serve parole) che il servizio accetta
+export function pieces(text) {
+  const join = (parts) => parts.reduce((out, p) => {
+    const last = out.at(-1);
+    if (last && size(`${last} ${p}`) <= MAX_BYTES) out[out.length - 1] = `${last} ${p}`;
+    else out.push(p);
+    return out;
+  }, []);
+  return String(text).split('\n').map(clean).filter(Boolean).map((line) =>
+    join(line.split(/(?<=[.!?])\s+/).flatMap((s) => (size(s) <= MAX_BYTES ? [s] : join(s.split(' '))))));
+}
+
 export function createTranslator({ storage = globalThis.localStorage, fetcher = (...a) => fetch(...a), now = () => Date.now() } = {}) {
   let saved = new Map();
   try { saved = new Map(JSON.parse(storage.getItem(KEY)) || []); } catch { /* archivio illeggibile: si riparte */ }
@@ -30,6 +42,12 @@ export function createTranslator({ storage = globalThis.localStorage, fetcher = 
 
   return {
     text: (s) => saved.get(clean(s)) || s,
+    // Testi lunghi: null finché non è tradotto tutto
+    longText(s) {
+      const lines = pieces(s);
+      return lines.flat().every((p) => saved.has(p)) ? lines.map((l) => l.map((p) => saved.get(p)).join(' ')).join('\n') : null;
+    },
+    loadLong(s) { return this.load(pieces(s).flat()); },
     // Traduce ciò che manca, avvisando a ogni gruppo pronto
     async load(texts, onReady = () => {}) {
       const todo = [...new Set(texts.map(clean))].filter((s) => s && !saved.has(s) && size(s) <= MAX_BYTES);
@@ -45,7 +63,7 @@ export function createTranslator({ storage = globalThis.localStorage, fetcher = 
           await batch(g);
           onReady();
         } catch {
-          pausedUntil = now() + 60 * 60 * 1000;
+          pausedUntil = now() + 10 * 60 * 1000;
         }
       }
     }

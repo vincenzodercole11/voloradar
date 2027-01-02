@@ -433,6 +433,7 @@ async function handleActivities(token: string, params: any) {
   return list.filter((a: any) => a?.activityCode && a.title).map((a: any) => ({
     id: String(a.activityCode),
     title: String(a.title),
+    description: String(a.shortDescription || "").replace(/<[^>]*>/g, " ").trim().slice(0, 2000) || null,
     price: Math.round(Number(a.ourPrice ?? a.pricing?.fromPrice ?? 0) * USD_TO_EUR) || null,
     durationHours: parseHours(a.duration),
     rating: Number(a.rating) || null,

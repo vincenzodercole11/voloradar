@@ -238,6 +238,7 @@ const MOCK_SCRIPT = `
   const realFetch = window.fetch;
   window.fetch = async (url, opts) => {
     if (String(url).includes('price-watch')) return new Response('{"publicKey":"BAAB"}');
+    if (String(url).includes('mymemory') && String(url).includes('Sold')) return new Response('{"responseStatus":429}', { status: 429 });
     if (String(url).includes('mymemory')) return new Response(JSON.stringify({ responseStatus: 200, responseData: { translatedText: new URL(url).searchParams.get('q').split('\\n').map((l) => 'IT ' + l).join('\\n') } }));
     if (String(url).includes('api.transitous.org')) {
       const u = new URL(url), q = u.searchParams;
@@ -259,7 +260,7 @@ const MOCK_SCRIPT = `
     const items = {
       flights: [flight('AZ', 'ITA Airways', 300 + (day % 7) * 20, 0), flight('LH', '<b>Lufthansa</b>', 200 + (day % 7) * 20, 2)],
       hotels: [{ id: 'h1', name: 'Casa Alfama', area: 'Alfama', rating: 8.9, totalPrice: 500 + mock.bump }, { id: 'h2', name: 'Hotel Baixa', area: 'Baixa', rating: 9.2, totalPrice: 700 }],
-      activities: [{ id: 'a1', title: 'Giro in tram 28', price: 20, durationHours: 1.5 }, { id: 'a2', title: 'Oceanario', price: null }]
+      activities: [{ id: 'a1', title: 'Giro in tram 28', description: 'Hill tour.\\nAudio <b>guide</b>', price: 20, durationHours: 1.5 }, { id: 'a2', title: 'Oceanario', description: 'Sold out text', price: null }]
     }[action];
     return new Response(JSON.stringify({ ok: true, items }));
   };
@@ -375,6 +376,10 @@ async function runBrowserE2ETests() {
       const start = total();
       await tap('[data-do="add-item"]'); await wait(() => $('[data-add="a1"]'), 'attività');
       type('#actText', 'tram'); $('#actSearch').requestSubmit(); await wait(() => __mock.calls.at(-1).params.text === 'tram' && /IT Giro in tram 28/.test($('#sheet').innerText), 'ricerca attività tradotta');
+      await tap('[data-open="a1"]'); await wait(() => /IT Hill tour\./.test($('[data-desc]')?.innerText), 'descrizione tradotta');
+      const desc = $('[data-desc] p').textContent;
+      await tap('[data-open="a2"]'); await wait(() => $('[data-desc] a'), 'ripiego su Google Traduttore');
+      const fallback = $('[data-desc]').innerText + $('[data-desc] a').href; await tap('[data-open="a2"]');
       const links = $$('#sheet a').map((a) => a.hostname), actFits = $('#sheet').scrollWidth <= innerWidth;
       $('#actDay').value = '1'; $('#actDay').dispatchEvent(new Event('change', { bubbles: true }));
       await tap('[data-add="a1"]');
@@ -393,8 +398,10 @@ async function runBrowserE2ETests() {
       let shared = ''; Object.defineProperty(navigator, 'share', { configurable: true, value: async (d) => { shared = d.text; } });
       await tap('[data-do="share"]'); await wait(() => shared, 'condivisione');
       const parts = $$('.breakdown dt').map((d) => d.textContent);
-      return { shared, parts, links, actFits, start, afterActivity, afterManual, error, budget, hotelTag, hotelCalls, end: total(), italics: $$('.row i').length, fits: noOverflow() };`);
+      return { fallback, desc, shared, parts, links, actFits, start, afterActivity, afterManual, error, budget, hotelTag, hotelCalls, end: total(), italics: $$('.row i').length, fits: noOverflow() };`);
     assert.match(costsUI.shared, /^Lisbona, .*\n2 adulti\n\nVolo [\s\S]*Casa Alfama[\s\S]*IT Giro in tram 28[\s\S]*Totale/);
+    assert.match(costsUI.fallback, /^Sold out text[\s\S]*tl=it.*text=Sold%20out%20text$/);
+    assert.equal(costsUI.desc, 'IT Hill tour.\nIT Audio <b>guide</b>');
     assert.deepEqual(costsUI.parts, ['Volo', 'Hotel', 'Attività']);
     assert.deepEqual([costsUI.links, costsUI.actFits], [['www.getyourguide.com', 'www.viator.com'], true]);
     assert.equal(costsUI.afterActivity, costsUI.start + 40, '20 € a persona per 2');

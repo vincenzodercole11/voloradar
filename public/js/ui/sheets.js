@@ -711,6 +711,8 @@ export function addItemSheet({ getTrip, quotes, translator, actions }) {
   let text = '';
   let day = '';
   let root = null;
+  let open = null; // attività con la descrizione aperta
+  let translating = false;
   const stops = stopsOf(getTrip());
   const load = async () => {
     const asked = `${index}|${text}`;
@@ -735,6 +737,24 @@ export function addItemSheet({ getTrip, quotes, translator, actions }) {
     const first = daysBetween(trip.dep, checkIn);
     return Array.from({ length: daysBetween(checkIn, checkOut) + 1 }, (_, n) => first + n);
   };
+  const description = (a) => {
+    const italian = translator.longText(a.description);
+    return html`<p>${italian || a.description}</p>${italian ? '' : translating
+      ? html`<p class="muted loading" role="status">Traduzione in corso</p>`
+      : html`<p class="muted" role="status">Traduzione non disponibile ora.</p><a class="link" href="https://translate.google.com/?sl=en&tl=it&op=translate&text=${encodeURIComponent(a.description)}" target="_blank" rel="noopener noreferrer">Leggi su Google Traduttore</a>`}`;
+  };
+  async function toggle(id) {
+    open = open === id ? null : id;
+    const a = found.find((x) => x.id === open);
+    translating = Boolean(a) && !translator.longText(a.description);
+    sheet.draw();
+    if (!translating) return;
+    await translator.loadLong(a.description);
+    if (open !== id) return;
+    translating = false;
+    const box = root?.querySelector('[data-desc]');
+    if (box) box.innerHTML = description(a);
+  }
   const results = (trip) => {
     if (failed) return html`<p>Non riesco a caricare le attività. Puoi aggiungerle a mano da “Scrivi tu”.</p><button type="button" class="btn" id="retry">Riprova</button>`;
     if (!found) return html`<p class="muted loading" role="status">Cerco attività</p>`;
@@ -743,8 +763,11 @@ export function addItemSheet({ getTrip, quotes, translator, actions }) {
       const added = trip.items.some((i) => i.ref === String(a.id));
       return html`<li class="activity">
         ${/^https:/.test(a.image || '') ? html`<img src="${a.image}" alt="" loading="lazy" referrerpolicy="no-referrer" width="72" height="72" />` : html`<span class="no-image"></span>`}
-        <div><span class="row-title" data-title="${a.id}">${translator.text(a.title)}</span>
+        <div>${a.description
+          ? html`<button type="button" class="row-title" data-open="${a.id}" data-key="open-${a.id}" aria-expanded="${open === a.id ? 'true' : 'false'}"><span data-title="${a.id}">${translator.text(a.title)}</span></button>`
+          : html`<span class="row-title" data-title="${a.id}">${translator.text(a.title)}</span>`}
           <span class="muted row-sub">${[hoursText(a.durationHours), a.rating && `★ ${String(a.rating).replace('.', ',')}${a.reviews ? ` (${a.reviews.toLocaleString('it-IT')})` : ''}`, a.freeCancellation && 'cancellazione gratuita'].filter(Boolean).join(' · ')}</span>
+          ${open === a.id ? html`<div class="description" data-desc>${description(a)}</div>` : ''}
           <span class="activity-foot"><span>${a.price ? html`<b>da ${euro(a.price)}</b> <span class="muted">a persona</span>` : html`<span class="muted">prezzo da verificare</span>`}</span>
           <button type="button" class="link" data-add="${a.id}" data-key="add-${a.id}" aria-label="${added ? 'Togli' : 'Aggiungi'} ${translator.text(a.title)}">${added ? 'Togli' : 'Aggiungi'}</button></span></div></li>`;
     })}</ul>`;
@@ -761,7 +784,7 @@ export function addItemSheet({ getTrip, quotes, translator, actions }) {
       <select class="input" id="actDay" data-key="actDay"><option value="">Decido dopo</option>
         ${daysHere(trip).map((d) => html`<option value="${d}" ${String(d) === day ? html`selected` : ''}>${weekday(addDaysIso(trip.dep, d))} ${dayMonth(addDaysIso(trip.dep, d))}</option>`)}</select>
       ${results(trip)}
-      <p class="muted">Cerca anche su ${ACTIVITY_SITES.map(([name, url], i) => html`${i ? ' o ' : ''}<a class="link" href="${url(query)}" target="_blank" rel="noopener noreferrer">${name}</a>`)}, poi aggiungi il prezzo da “Scrivi tu”. I titoli sono tradotti in automatico.</p>`;
+      <p class="muted">Cerca anche su ${ACTIVITY_SITES.map(([name, url], i) => html`${i ? ' o ' : ''}<a class="link" href="${url(query)}" target="_blank" rel="noopener noreferrer">${name}</a>`)}, poi aggiungi il prezzo da “Scrivi tu”. Testi tradotti in automatico.</p>`;
   };
   const sheet = openSheet({
     view() {
@@ -780,9 +803,10 @@ export function addItemSheet({ getTrip, quotes, translator, actions }) {
         blank.className = 'no-image';
         i.replaceWith(blank);
       });
-      on(el, '#actCity', 'change', (s) => { index = Number(s.value); day = ''; load(); sheet.draw(); });
+      on(el, '[data-open]', 'click', (b) => toggle(b.dataset.open));
+      on(el, '#actCity', 'change', (s) => { open = null; index = Number(s.value); day = ''; load(); sheet.draw(); });
       on(el, '#actDay', 'change', (s) => { day = s.value; });
-      on(el, '#actSearch', 'submit', (f, e) => { e.preventDefault(); text = f.querySelector('input').value.trim(); load(); sheet.draw(); });
+      on(el, '#actSearch', 'submit', (f, e) => { e.preventDefault(); open = null; text = f.querySelector('input').value.trim(); load(); sheet.draw(); });
       on(el, '#retry', 'click', () => { load(); sheet.draw(); });
       on(el, '[data-add]', 'click', (b) => {
         const a = found.find((x) => String(x.id) === b.dataset.add);

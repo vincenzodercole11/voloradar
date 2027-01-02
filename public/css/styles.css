@@ -173,6 +173,11 @@ div.watch .btn + p { margin-top: 8px; }
 .activity { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 0 14px; padding: 14px 12px; border-bottom: 1px solid var(--line); }
 .activity img, .no-image { width: 72px; height: 72px; border-radius: 12px; object-fit: cover; background: var(--soft); }
 .activity .row-title, .activity .row-sub { display: block; }
+.activity button.row-title { width: 100%; }
+.activity button.row-title::after { content: ' ＋'; color: var(--muted); font-weight: 400; }
+.activity button.row-title[aria-expanded='true']::after { content: ' −'; }
+.description { margin-top: 8px; font-size: 0.9375rem; }
+.description p { white-space: pre-line; overflow-wrap: anywhere; }
 .activity-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 16px; }
 .day { margin-top: 20px; font-size: 0.9375rem; font-weight: 500; color: var(--muted); }
