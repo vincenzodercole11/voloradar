@@ -269,35 +269,68 @@ export async function runBrowserE2ETests() {
       await new Promise((r) => setTimeout(r, 450));
     };
 
-    // 1. Clean initial boot: zero runtime exceptions, all autocomplete clear buttons mounted, status "Cloud pronto"
+    // Set mobile viewport 360x800 to ensure zero horizontal overflow and zero overlapping controls
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 360,
+      height: 800,
+      deviceScaleFactor: 2,
+      mobile: true
+    });
+
+    // 1. Clean initial boot: zero runtime exceptions, zero horizontal overflow, clean progressive form
     await navigateAndWait(baseUrl);
     assert.deepEqual(cdp.exceptions, [], `Uncaught page exceptions on boot: ${cdp.exceptions.join('; ')}`);
     assert.deepEqual(cdp.consoleErrors, [], `Console errors on boot: ${cdp.consoleErrors.join('; ')}`);
 
     const initialUI = await cdp.evaluate(`({
       btnText: document.getElementById('openAuthModalBtn')?.textContent?.trim(),
-      statusText: document.getElementById('providerStatusText')?.textContent?.trim(),
+      isLogged: document.getElementById('openAuthModalBtn')?.classList?.contains('is-logged'),
       defaultOriginWrapped: document.getElementById('defaultOriginInput')?.parentElement?.classList?.contains('autocomplete-input-wrap'),
-      originClearBtn: Boolean(document.getElementById('originInput')?.parentElement?.querySelector('.autocomplete-clear-btn'))
+      originClearBtn: Boolean(document.getElementById('originInput')?.parentElement?.querySelector('.autocomplete-clear-btn')),
+      resultsHidden: document.getElementById('resultsSection')?.hidden,
+      noOverflow: document.documentElement.scrollWidth <= window.innerWidth
     })`);
 
     assert.equal(initialUI.btnText, 'Accedi', 'Initial auth button must say Accedi');
-    assert.equal(initialUI.statusText, 'Cloud pronto', 'Initial status pill must say Cloud pronto');
+    assert.equal(initialUI.isLogged, false, 'Initial auth button must not have is-logged class');
     assert.equal(initialUI.defaultOriginWrapped, true, 'defaultOriginInput must be wrapped without NotFoundError');
     assert.equal(initialUI.originClearBtn, true, 'originInput must have clear button');
+    assert.equal(initialUI.resultsHidden, true, 'Results section must be completely hidden before search');
+    assert.equal(initialUI.noOverflow, true, 'Mobile 360px viewport must have zero horizontal overflow');
 
-    // 2. Multi-city toggle & autocomplete setup must produce zero exceptions
-    const multiCount = await cdp.evaluate(`(() => {
+    // 2. Progressive evolution: picking a destination automatically reveals the Italian calendar, and trip modes evolve CTA
+    const progressiveState = await cdp.evaluate(`(() => {
+      const destInput = document.getElementById('destinationInput');
+      destInput.focus();
+      destInput.value = 'Tokyo';
+      destInput.dispatchEvent(new Event('input', { bubbles: true }));
+      const firstSuggestion = document.querySelector('#destinationSuggestions .suggestion-item');
+      firstSuggestion.click();
+      const calOpenedOnDest = !document.getElementById('inlineCalendarPanel').hidden;
+
+      // Switch to oneway
+      const onewayRadio = document.querySelector('input[name="tripType"][value="oneway"]');
+      onewayRadio.checked = true;
+      onewayRadio.dispatchEvent(new Event('change', { bubbles: true }));
+      const onewayCta = document.getElementById('searchSubmitBtn').textContent.trim();
+
+      // Switch to multicity and add a 3rd leg
       const multiRadio = document.querySelector('input[name="tripType"][value="multicity"]');
       multiRadio.checked = true;
       multiRadio.dispatchEvent(new Event('change', { bubbles: true }));
       document.getElementById('addMultiLegBtn').click();
-      return document.querySelectorAll('#multiCityLegsList .multi-leg-row').length;
-    })()`);
-    assert.equal(multiCount, 3, 'Clicking + Aggiungi tratta should render 3 legs');
-    assert.deepEqual(cdp.exceptions, [], 'Multi-city toggle should throw zero exceptions');
+      const multiCount = document.querySelectorAll('#multiCityLegsList .multi-leg-row').length;
+      const multiCta = document.getElementById('searchSubmitBtn').textContent.trim();
 
-    // 3. Login flow (standard): button MUST change from "Accedi" to "jova6971" and modal must close
+      return { calOpenedOnDest, onewayCta, multiCount, multiCta };
+    })()`);
+    assert.equal(progressiveState.calOpenedOnDest, true, 'Selecting destination should evolve form to open Italian calendar');
+    assert.equal(progressiveState.onewayCta, 'Cerca voli solo andata');
+    assert.equal(progressiveState.multiCount, 3, 'Clicking + Aggiungi tappa should render 3 legs');
+    assert.equal(progressiveState.multiCta, 'Cerca 3 tratte');
+    assert.deepEqual(cdp.exceptions, [], 'Progressive form interactions should throw zero exceptions');
+
+    // 3. Login flow (standard): button MUST change from "Accedi" to "jova6971" (+ .is-logged) and modal must close
     const afterLoginUI = await cdp.evaluate(`(async () => {
       document.getElementById('openAuthModalBtn').click();
       const emailEl = document.getElementById('authEmailInput');
@@ -306,9 +339,10 @@ export async function runBrowserE2ETests() {
       passEl.value = 'validpass123';
       document.getElementById('authForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
       await new Promise((r) => setTimeout(r, 150));
+      const btn = document.getElementById('openAuthModalBtn');
       return {
-        btnText: document.getElementById('openAuthModalBtn').textContent.trim(),
-        statusText: document.getElementById('providerStatusText').textContent.trim(),
+        btnText: btn.textContent.trim(),
+        isLogged: btn.classList.contains('is-logged'),
         modalOpen: document.getElementById('authModal').open,
         userViewHidden: document.getElementById('authUserView').hidden,
         loginViewHidden: document.getElementById('authLoginView').hidden
@@ -316,7 +350,7 @@ export async function runBrowserE2ETests() {
     })()`);
 
     assert.equal(afterLoginUI.btnText, 'jova6971', 'Header button MUST update to username right after login');
-    assert.equal(afterLoginUI.statusText, 'Cloud attivo', 'Status pill MUST update to Cloud attivo');
+    assert.equal(afterLoginUI.isLogged, true, 'Header button MUST gain is-logged indicator');
     assert.equal(afterLoginUI.modalOpen, false, 'Auth modal MUST close after successful login');
     assert.equal(afterLoginUI.userViewHidden, false, 'authUserView MUST be unhidden');
     assert.equal(afterLoginUI.loginViewHidden, true, 'authLoginView MUST be hidden');
@@ -325,12 +359,12 @@ export async function runBrowserE2ETests() {
     await navigateAndWait(baseUrl);
     const afterReloadUI = await cdp.evaluate(`({
       btnText: document.getElementById('openAuthModalBtn').textContent.trim(),
-      statusText: document.getElementById('providerStatusText').textContent.trim()
+      isLogged: document.getElementById('openAuthModalBtn').classList.contains('is-logged')
     })`);
     assert.equal(afterReloadUI.btnText, 'jova6971', 'Reloading page MUST preserve logged-in username in header');
-    assert.equal(afterReloadUI.statusText, 'Cloud attivo', 'Reloading page MUST preserve Cloud attivo status');
+    assert.equal(afterReloadUI.isLogged, true, 'Reloading page MUST preserve is-logged class');
 
-    // 5. Logout flow: clicking Esci dall'account must revert header button to "Accedi"
+    // 5. Logout flow: clicking Esci must revert header button to "Accedi"
     const afterLogoutUI = await cdp.evaluate(`(async () => {
       document.getElementById('openAuthModalBtn').click();
       document.getElementById('signOutBtn').click();
@@ -352,9 +386,10 @@ export async function runBrowserE2ETests() {
       document.getElementById('authPasswordInput').value = 'validpass123';
       document.getElementById('authForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
       await new Promise((r) => setTimeout(r, 150));
+      const btn = document.getElementById('openAuthModalBtn');
       return {
-        btnText: document.getElementById('openAuthModalBtn').textContent.trim(),
-        statusText: document.getElementById('providerStatusText').textContent.trim()
+        btnText: btn.textContent.trim(),
+        isLogged: btn.classList.contains('is-logged')
       };
     })()`);
     assert.equal(
@@ -362,7 +397,7 @@ export async function runBrowserE2ETests() {
       'jova6971',
       'Even if initial boot CDN fails once, subsequent login MUST update header button to jova6971'
     );
-    assert.equal(lazyLoginUI.statusText, 'Cloud attivo');
+    assert.equal(lazyLoginUI.isLogged, true);
     assert.deepEqual(cdp.exceptions, [], `Uncaught exceptions during E2E flow: ${cdp.exceptions.join('; ')}`);
   } finally {
     try { cdp?.ws?.close(); } catch {}
