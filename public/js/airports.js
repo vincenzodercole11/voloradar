@@ -287,6 +287,9 @@ const IT_TO_EN_CITY = {
 };
 
 export const isoOf = (iata) => ISO_BY_IATA.get(iata) || null;
+// Posizione dell'aeroporto: [latitudine, longitudine]
+const COORDS = new Map();
+export const coordsOf = (iata) => COORDS.get(iata) || null;
 
 export function stripAccents(str) {
   return (str || '')
@@ -316,8 +319,9 @@ function buildFullCatalog() {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (!line) continue;
-    const [iata, city, name, country, iso, , , , kw] = line.split('|');
+    const [iata, city, name, country, iso, , lat, lon, kw] = line.split('|');
     if (iata) ISO_BY_IATA.set(iata, iso);
+    if (iata && lat && lon) COORDS.set(iata, [Number(lat), Number(lon)]);
     if (!iata || seen.has(`${iata}:apt`)) continue;
     seen.add(`${iata}:apt`);
     all.push({

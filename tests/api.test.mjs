@@ -12,8 +12,10 @@ import { createGround, estimate } from '../public/js/ground.js';
 import { createTranslator, pieces } from '../public/js/translate.js';
 import { tripCalendar } from '../public/js/calendar.js';
 import { tripText } from '../public/js/ui/views.js';
+import { createWeather, pastPeriod, summarize } from '../public/js/weather.js';
+import { defaultTodos, todosOf } from '../public/js/checklist.js';
 import { googleFlightsUrl } from '../public/js/googleFlights.js';
-import { comparePrice, dropMessage, followed, matches, matchesHotel } from '../supabase/functions/price-watch/drops.js';
+import { budgetChange, budgetMessage, comparePrice, dropMessage, followed, matches, matchesHotel } from '../supabase/functions/price-watch/drops.js';
 import { html } from '../public/js/ui/html.js';
 
 const ROM = { iata: 'ROM', city: 'Roma' };
@@ -25,6 +27,53 @@ const flight = (n, price, stops = 0) => ({ flightNumber: n, price, outbound: leg
 const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; };
 
 const tests = {
+  async 'auto, versioni, avviso budget, clima, lista prima di partire'() {
+    // Auto: aeroporti del volo, poi quelli scelti a mano
+    let t = T.applyResults(trip(), 'flight', [{ ...flight('AZ 1', 300), outbound: { ...leg(), origin: 'FCO', destination: 'LIS' }, inbound: { ...leg(), origin: 'LIS', destination: 'FCO' } }], 1);
+    t = T.applyResults(t, 'hotel', [{ id: 'a', name: 'A', price: 200 }], 1);
+    assert.deepEqual([T.carPlan(trip()).pickup, T.carPlan(t).pickup, T.carPlan({ ...t, carFrom: 'OPO' }).dropoff, T.carPlan({ ...t, carFrom: 'OPO', carTo: 'FAO' }).dropoff], ['LIS', 'LIS', 'OPO', 'FAO']);
+    // Versioni dello stesso viaggio
+    const copy = T.copyTrip(t, [t]);
+    assert.deepEqual(T.versionsOf(copy, [copy, trip({ destination: ROM, origin: LIS }), t]).map((x) => x.variant || 1), [1, 2]);
+    // Avviso quando il totale attraversa il budget
+    const jobs = watchJobs({ ...t, budget: 600, items: [{ id: 'i', title: 'Cena', price: 60, per: 'group', day: null }] });
+    assert.deepEqual(jobs.budget, { limit: 600, fixed: 60 });
+    assert.equal(watchJobs(t).budget, null);
+    assert.deepEqual(budgetChange(jobs, { flight: 300, hotel: 200 }, undefined), { state: 'under', note: null }, 'sotto il budget e ci resta');
+    const over = budgetChange(jobs, { flight: 390, hotel: 200 }, undefined);
+    assert.deepEqual(over, { state: 'over', note: { over: true, total: 650, limit: 600 } });
+    assert.equal(budgetChange(jobs, { flight: 400 }, 'over').note, null, 'già avvisato');
+    assert.deepEqual(budgetChange(jobs, { flight: 250 }, 'over').note, { over: false, total: 510, limit: 600 });
+    assert.equal(budgetChange({ ...jobs, hotel: { ...jobs.hotel, price: null } }, { flight: 900 }, 'under').note, null, 'totale incompleto');
+    assert.match(budgetMessage('x', 'Lisbona', over.note).title, /^Lisbona: il totale ha superato il budget$/);
+    assert.match(budgetMessage('x', 'Lisbona', over.note).body, /650.*600/);
+    // Clima: stessi giorni dell'ultimo anno concluso
+    const now = new Date('2027-01-02T10:00:00Z');
+    assert.deepEqual(pastPeriod('2027-03-20', '2027-03-24', now), ['2026-03-20', '2026-03-24']);
+    assert.deepEqual(pastPeriod('2028-02-27', '2028-02-29', now), ['2026-02-27', '2026-02-28']);
+    assert.deepEqual(pastPeriod('2026-12-01', '2026-12-05', now), ['2026-12-01', '2026-12-05']);
+    assert.deepEqual(summarize({ temperature_2m_max: [10, 14, null], temperature_2m_min: [2, 5], precipitation_sum: [0, 3.2, 0.4] }), { min: 4, max: 12, wet: 1, days: 2 });
+    assert.equal(summarize({}), null);
+    const urls = [];
+    let fail = false;
+    const w = createWeather({ storage: memory(), now: () => now, fetcher: async (u) => { urls.push(u); return fail ? { ok: false, status: 429 } : { ok: true, json: async () => ({ daily: { temperature_2m_max: [18], temperature_2m_min: [9], precipitation_sum: [0] } }) }; } });
+    assert.equal(await w.load({ lat: 38.72, lon: -9.14 }, 'Lisbona', '2027-03-20', '2027-03-21'), true);
+    assert.deepEqual(w.get('Lisbona', '2027-03-20', '2027-03-21'), { min: 9, max: 18, wet: 0, days: 1, year: 2026 });
+    assert.match(urls[0], /latitude=38\.72&longitude=-9\.14&start_date=2026-03-20&end_date=2026-03-21/);
+    assert.equal(await w.load({ lat: 38.72, lon: -9.14 }, 'Lisbona', '2027-03-20', '2027-03-21'), false, 'già salvato: nessuna nuova richiesta');
+    fail = true;
+    assert.equal(await w.load({ lat: 1, lon: 1 }, 'Altrove', '2027-03-20', '2027-03-21'), false);
+    fail = false;
+    assert.equal(await w.load({ lat: 2, lon: 2 }, 'Terza', '2027-03-20', '2027-03-21'), false, 'dopo un errore aspetta prima di riprovare');
+    assert.equal(urls.length, 2);
+    // Prima di partire
+    const ids = (x) => defaultTodos(x).map((d) => d.id).join();
+    assert.equal(ids(trip()), 'doc,health,book', 'Portogallo: Europa, euro');
+    assert.equal(ids(trip({ destination: { iata: 'TYO', city: 'Tokyo' } })), 'doc,visa,health,money,net,book');
+    assert.equal(ids(trip({ destination: { iata: 'MIL', city: 'Milano' } })), 'doc,book', 'in Italia');
+    assert.match(defaultTodos(trip({ destination: { iata: 'LON', city: 'Londra' } }))[0].text, /^Passaporto/);
+    assert.deepEqual(todosOf({ ...trip(), todos: [] }), []);
+  },
   'andamento del totale, budget a persona, orari, copia di un viaggio condiviso'() {
     const day = 86400000, t0 = Date.parse('2027-01-10T12:00:00');
     let t = T.applyResults(trip(), 'hotel', [{ id: 'a', name: 'A', price: 200 }], t0);

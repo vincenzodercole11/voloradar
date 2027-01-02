@@ -1,6 +1,6 @@
 // Ricerche prezzi: cache, richieste in corso e applicazione dei risultati al viaggio giusto.
 import {
-  applyResults, candidateDates, carPlan, currentQuote, filtersOf, flightSig, hasHotelFilters, hotelFiltersOf, hotelKind, hotelKinds, isOpenJaw, itemKey, kindsOf, needsRefresh, nights,
+  applyResults, budgetOf, candidateDates, carPlan, costs, currentQuote, filtersOf, flightSig, hasHotelFilters, hotelFiltersOf, hotelKind, hotelKinds, isOpenJaw, itemKey, kindsOf, needsRefresh, nights,
   returnFrom, roomsFor, scanRows, scanSig, sigOf, stay, stopsOf, todayIso, tripName, withScanRow
 } from './trip.js';
 import { searchName } from '../airports.js';
@@ -49,11 +49,15 @@ export function watchJobs(trip) {
       at: q?.checkedAt ?? null
     };
   };
-  return {
+  const jobs = {
     name: tripName(trip),
     flight: job('flight', 'flights', flightParams(trip)),
     ...Object.fromEntries(hotelKinds(trip).map((k) => [k, job(k, 'hotels', hotelParams(trip, k))]))
   };
+  // Per l'avviso "budget superato": il limite e ciò che non cambia (prenotazioni, spostamenti, attività)
+  const budget = budgetOf(trip);
+  const moving = Object.values(jobs).reduce((n, j) => n + (j?.price || 0), 0);
+  return { ...jobs, budget: budget ? { limit: budget.total, fixed: costs(trip).total - moving } : null };
 }
 
 export function createQuotes({ store, search, onChange = () => {}, retryMs = 3000 }) {

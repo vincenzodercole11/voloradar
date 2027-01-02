@@ -419,6 +419,7 @@ async function handleHotels(token: string, params: any) {
           firstDest.fullName ||
           query,
       ),
+      address: String(h.contact?.address?.line1 || "").slice(0, 120) || null,
       stars,
       rating: Number.isFinite(ratingRaw) ? Number(ratingRaw.toFixed(1)) : null,
       reviewsCount: Number(h.reviews?.count ?? h.reviewsCount ?? 0) || null,

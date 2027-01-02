@@ -188,7 +188,7 @@ const MOCK_SCRIPT = `
   if (location.protocol === 'about:') return; // pagina vuota tra una navigazione e l'altra: niente localStorage
   const DB = '__mock_db__', SESSION = '__mock_session__';
   const readDb = () => JSON.parse(localStorage.getItem(DB) || '{"trips":{},"traveler_profiles":{},"price_checks":{},"push_subscriptions":{}}');
-  const mock = window.__mock = { mode: 'ok', bump: 0, calls: [], ground: [], readDb, writeDb: (db) => localStorage.setItem(DB, JSON.stringify(db)) };
+  const mock = window.__mock = { mode: 'ok', bump: 0, calls: [], ground: [], votes: {}, readDb, writeDb: (db) => localStorage.setItem(DB, JSON.stringify(db)) };
   window.__VOLORADAR_CREATE_SUPABASE_CLIENT__ = () => {
     const session = () => JSON.parse(localStorage.getItem(SESSION) || 'null');
     return {
@@ -255,6 +255,9 @@ const MOCK_SCRIPT = `
       return new Response(JSON.stringify(q.get('directModes') ? { direct: [{ duration: 16200, legs: [{ distance: 456000 }] }] } : q.get('transitModes').startsWith('BUS') ? { itineraries: [] } : { itineraries: [
         { legs: [{ mode: 'HIGHSPEED_RAIL', displayName: 'のぞみ15号', agencyName: 'JR', from: p, to: p, startTime: t('0:12'), endTime: t('2:23'), duration: 7860 }] }] }));
     }
+    if (String(url).includes('open-meteo')) return new Response(JSON.stringify({ daily: { temperature_2m_max: [18, 20], temperature_2m_min: [9, 11], precipitation_sum: [0, 4] } }));
+    if (String(url).includes('rpc/shared_votes')) return new Response(JSON.stringify(Object.fromEntries(Object.entries(mock.votes).filter(([, on]) => on).map(([id]) => [id, { n: 1, mine: true }]))));
+    if (String(url).includes('rpc/vote_item')) { const v = JSON.parse(opts.body); mock.votes[v.item] = v.liked; return new Response(null, { status: 204 }); }
     if (String(url).includes('rpc/shared_trip')) {
       const row = Object.values(readDb().trips).find((r) => r.share_token === JSON.parse(opts.body).token);
       return new Response(JSON.stringify(row ? { ...row.days_json, jobs: undefined, id: row.id } : null));
@@ -456,6 +459,31 @@ async function runBrowserE2ETests() {
       return { events: ics.match(/BEGIN:VEVENT/g).length, hotel: /SUMMARY:Casa Alfama/.test(ics), copy, same: copy.total === before, rows };`);
     assert.deepEqual(extras, { events: 5, hotel: true, copy: { title: 'Lisbona (versione 2)', total: extras.copy.total, items: 2, fits: true }, same: true, rows: 1 });
 
+    const extra2 = await step('versioni, lista, clima, aeroporto dell’auto', `
+      await wait(() => /Nel \\d{4}, in questi giorni: da 10° a 19°, pioggia un giorno su 2/.test($('.trip').innerText), 'clima');
+      const here = location.hash, todos = $$('[data-do="todo"]').length;
+      await tap('[data-do="todo"]'); const done = /1 di /.test($('.trip').innerText) && $('[data-do="todo"]').getAttribute('aria-checked');
+      await tap('[data-do="add-todo"]'); type('#todoText', 'Prenotare il parcheggio'); await tap('#todoForm [type=submit]');
+      await tap('[data-do="drop-todo"]'); const left = $$('[data-do="todo"]').map((b) => b.innerText.trim());
+      const single = !$('[data-do="compare"]');
+      await tap('[data-do="copy-trip"]'); await wait(() => location.hash !== here, 'copia'); await tap('[data-do="compare"]');
+      const versions = $$('[data-version]').map((a) => a.innerText.replace(/\\s+/g, ' ')), sheetFits = $('#sheet').scrollWidth <= innerWidth;
+      await tap('[data-version]'); await wait(() => location.hash === here && !$('#sheet').open, 'apre la versione scelta');
+      await tap('[data-do="compare"]'); await tap($$('[data-version]')[1]); await wait(() => location.hash !== here, 'copia aperta'); await tap('[data-do="delete-trip"]'); await wait(() => $('.home'), 'elenco');
+      location.hash = here; await wait(() => $('.trip'), 'ritorno');
+      await tap('[data-do="add-item"]'); await tap('[data-seg="tab"][data-val="car"]'); await wait(() => $('[data-car]'), 'auto');
+      await tap('[data-carpick="from"]'); type('#carText', 'porto'); await wait(() => $('[data-apt="OPO"]'), 'aeroporti'); await tap('[data-apt="OPO"]');
+      await wait(() => __mock.calls.at(-1).params.pickup === 'OPO' && $('[data-car]'), 'auto da Porto');
+      const car = __mock.calls.at(-1).params; await tap('[data-carpick="from"]'); type('#carText', 'lisbona'); await tap('[data-apt="LIS"]'); await wait(() => $('#sheet').innerText.includes('(LIS)') && $('[data-car]'), 'auto da Lisbona'); await tap('[data-close]');
+      return { todos, done, left, single, versions, sheetFits, car: [car.pickup, car.dropoff], fits: noOverflow() };`);
+    assert.equal(extra2.done, 'true');
+    assert.ok(extra2.todos >= 2 && extra2.left.length === extra2.todos && extra2.left.at(-1) === 'Prenotare il parcheggio', 'una tolta, una aggiunta');
+    assert.equal(extra2.single, true, 'una versione sola: niente confronto');
+    assert.equal(extra2.versions.length, 2);
+    assert.match(extra2.versions[0], /^Lisbona € .*(La più economica|Stesso prezzo)/);
+    assert.match(extra2.versions[1], /^Lisbona \(versione 2\).*aperta ora$/);
+    assert.deepEqual([extra2.car, extra2.sheetFits, extra2.fits], [['OPO', 'OPO'], true, true]);
+
     const more = await step('auto, orario, budget a persona', `
       const before = total();
       await tap('[data-do="add-item"]'); await tap('[data-seg="tab"][data-val="car"]'); await wait(() => $('[data-car]'), 'auto');
@@ -469,7 +497,7 @@ async function runBrowserE2ETests() {
       await tap('[data-do="edit-budget"]'); await tap('[data-seg="per"][data-val="group"]'); type('#budgetInput', '1.000'); await tap(hadBudget ? '#budgetForm [type=submit]' : '#budgetClear');
       return { car, action: call.action, pickup: call.params.pickup, sheetFits, budget, fits: noOverflow() };`);
     assert.match(more.car, /Fiat 500 o simile[\s\S]*Avis[\s\S]*120/);
-    assert.deepEqual([more.action, more.pickup, more.sheetFits, more.fits], ['cars', 'LIS', true, true]);
+    assert.deepEqual([more.action, more.sheetFits, more.fits], ['cars', true, true]);
     assert.match(more.budget, /a persona oltre il budget[\s\S]*Pesa di più/);
 
     const regroup = await step('nuovo gruppo', `
@@ -508,12 +536,13 @@ async function runBrowserE2ETests() {
       await tap('[data-do="share"]'); await tap('#shareMake'); await wait(() => $('#shareUrl'), 'link creato');
       const url = $('#shareUrl').value; await tap('[data-close]');
       location.hash = '#/s/' + url.split('#/s/')[1]; await wait(() => $('.shared'), 'viaggio condiviso');
-      const view = { title: $('h1').innerText, same: total() === before, actions: $$('.shared [data-do]').map((b) => b.dataset.do).join(), fits: noOverflow() };
+      await tap('[data-do="like"]'); await wait(() => /Ti piace/.test($('.shared').innerText) && Object.values(__mock.votes)[0] === true, 'voto salvato');
+      const view = { title: $('h1').innerText, same: total() === before, actions: [...new Set($$('.shared [data-do]').map((b) => b.dataset.do))].join(), fits: noOverflow() };
       location.hash = '#/s/' + '0'.repeat(32); await wait(() => /Link non valido/.test(document.body.innerText), 'link sbagliato');
-      location.hash = mine; await wait(() => $('[data-do="share"]'), 'ritorno al viaggio');
+      location.hash = mine; await wait(() => $('[data-do="share"]'), 'ritorno al viaggio'); await wait(() => /1 voto dal gruppo/.test($('.trip').innerText), 'voti visti da chi ha creato il viaggio');
       await tap('[data-do="share"]'); await wait(() => $('#shareStop'), 'link presente'); await tap('#shareStop'); await wait(() => $('#shareMake'), 'link tolto'); await tap('[data-close]');
       return { token: url.split('#/s/')[1], view, left: Object.values(__mock.readDb().trips)[0].share_token };`);
-    assert.deepEqual(link, { token: 'ab'.repeat(16), view: { title: link.view.title, same: true, actions: 'import-shared,reload-shared', fits: true }, left: null });
+    assert.deepEqual(link, { token: 'ab'.repeat(16), view: { title: link.view.title, same: true, actions: 'like,import-shared,reload-shared', fits: true }, left: null });
     assert.match(link.view.title, /Lisbona/);
 
     const watched = await step('prezzi controllati ad app chiusa', `

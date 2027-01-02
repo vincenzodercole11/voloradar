@@ -8,8 +8,8 @@ import { addDaysIso, getItalianHolidaysMap, getItalianRedDayInfo } from '../ital
 import { findAirports, searchName, stripAccents } from '../airports.js';
 import { findCountries } from '../countries.js';
 import {
-  HOURS, NO_FILTERS, NO_HOTEL_FILTERS, carPlan, currentQuote, hasHotelFilters, hotelFiltersOf, daysBetween, eligible, filtersOf, fitNights, hasFilters, hotelKind, isOpenJaw, itemKey, legTo, moveNight, newId, nights, normalizeGroup,
-  returnFrom, roomsFor, stay, stopsOf, todayIso, trend
+  HOURS, NO_FILTERS, NO_HOTEL_FILTERS, carPlan, costs, currentQuote, hasHotelFilters, hotelFiltersOf, daysBetween, eligible, filtersOf, fitNights, hasFilters, hotelKind, isOpenJaw, itemKey, legTo, moveNight, newId, nights, normalizeGroup,
+  returnFrom, roomsFor, stay, stopsOf, todayIso, trend, tripName
 } from '../core/trip.js';
 
 const head = (title) => html`
@@ -747,6 +747,8 @@ export function addItemSheet({ getTrip, quotes, translator, actions }) {
   let loadingMore = false;
   let cars = null;
   let carsFailed = false;
+  let picking = null; // 'from' o 'to': quale aeroporto si sta cambiando
+  let carText = '';
   const stops = stopsOf(getTrip());
   async function loadCars() {
     cars = null;
@@ -756,11 +758,20 @@ export function addItemSheet({ getTrip, quotes, translator, actions }) {
     carsFailed = !res;
     if (tab === 'car') sheet.draw();
   }
+  const airportChoices = () => findAirports(carText).filter((a) => !a.isCity).slice(0, 6).map((a) => html`<li>
+    <button type="button" class="option" data-apt="${a.iata}"><span class="row-title">${a.city}</span><span class="row-price">${a.iata}</span><span class="muted row-sub">${a.name}</span></button></li>`);
   const carName = (c) => String(c.name).replace(/ or similar$/i, ' o simile');
   const carList = (trip) => {
     const plan = carPlan(trip);
-    const intro = html`<p class="muted">Ritiro in aeroporto a ${airportName(plan.pickup)} il ${dayMonth(plan.pickupDate)}, riconsegna ${plan.dropoff !== plan.pickup ? `a ${airportName(plan.dropoff)} ` : ''}il ${dayMonth(plan.dropoffDate)}. Il prezzo è per tutto il periodo.</p>`;
-    if (carsFailed) return html`${intro}<p>Non riesco a cercare le auto per questo aeroporto. Puoi aggiungere il costo a mano da “Scrivi tu”.</p><button type="button" class="btn" id="retryCars">Riprova</button>`;
+    const place = (which, code, label) => html`<div class="field-row"><span>${label}<small class="muted">${airportName(code)}</small></span>
+      <button type="button" class="link" data-carpick="${which}" data-key="carpick-${which}">${picking === which ? 'Annulla' : 'Cambia'}</button></div>`;
+    const intro = html`${place('from', plan.pickup, `Ritiro, ${dayMonth(plan.pickupDate)}`)}${place('to', plan.dropoff, `Riconsegna, ${dayMonth(plan.dropoffDate)}`)}`;
+    if (picking) {
+      return html`${intro}
+        <input class="input" id="carText" type="search" autocomplete="off" aria-label="Cerca l’aeroporto ${picking === 'from' ? 'di ritiro' : 'di riconsegna'}" placeholder="Città o aeroporto" value="${carText}" autofocus />
+        <ul class="options" id="carApts">${airportChoices()}</ul>`;
+    }
+    if (carsFailed) return html`${intro}<p>Non trovo auto per questi aeroporti. Prova a cambiare il ritiro qui sopra, oppure aggiungi il costo a mano da “Scrivi tu”.</p><button type="button" class="btn" id="retryCars">Riprova</button>`;
     if (!cars) return html`${intro}<p class="muted loading" role="status">Cerco le auto</p>`;
     if (!cars.length) return html`${intro}<p class="muted">Nessuna auto disponibile per queste date.</p>`;
     return html`${intro}<ul class="options">${cars.map((c) => {
@@ -771,7 +782,7 @@ export function addItemSheet({ getTrip, quotes, translator, actions }) {
           <span class="muted row-sub">${[c.company, c.seats && `${c.seats} posti`, c.automatic ? 'cambio automatico' : 'cambio manuale', c.freeCancellation && 'cancellazione gratuita'].filter(Boolean).join(' · ')}</span>
           <span class="activity-foot"><span><b>${euro(c.price)}</b> <span class="muted">in totale</span></span>
           <button type="button" class="link" data-car="${c.id}" data-key="car-${c.id}" aria-label="${added ? 'Togli' : 'Aggiungi'} ${carName(c)}">${added ? 'Togli' : 'Aggiungi'}</button></span></div></li>`;
-    })}</ul><p class="muted">Prezzi indicativi: guidatore di 35 anni, ritiro e riconsegna alle 10.</p>`;
+    })}</ul><p class="muted">Prezzi per tutto il periodo, indicativi: guidatore di 35 anni, ritiro e riconsegna alle 10.</p>`;
   };
   const load = async () => {
     const asked = `${index}|${text}`;
@@ -877,6 +888,18 @@ export function addItemSheet({ getTrip, quotes, translator, actions }) {
       root = el;
       on(el, '[data-seg="tab"]', 'click', (b) => { tab = b.dataset.val; if (tab === 'car' && !cars) loadCars(); sheet.draw(); });
       on(el, '#retryCars', 'click', () => { loadCars(); sheet.draw(); });
+      on(el, '[data-carpick]', 'click', (b) => { picking = picking === b.dataset.carpick ? null : b.dataset.carpick; carText = ''; sheet.draw(); });
+      // Solo l'elenco: un ridisegno completo toglierebbe il cursore dal campo
+      on(el, '#carText', 'input', (i) => { carText = i.value; el.querySelector('#carApts').innerHTML = html`${airportChoices()}`; });
+      on(el, '#carApts', 'click', (_, e) => {
+        const apt = e.target.closest('[data-apt]')?.dataset.apt;
+        if (!apt) return;
+        const field = picking === 'from' ? 'carFrom' : 'carTo';
+        actions.update((t) => ({ ...t, [field]: apt }));
+        picking = null;
+        loadCars();
+        sheet.draw();
+      });
       on(el, '[data-car]', 'click', (b) => {
         const trip = getTrip();
         const c = cars.find((x) => String(x.id) === b.dataset.car);
@@ -946,6 +969,48 @@ export function budgetSheet({ trip, onSave }) {
         const n = parseAmount(input.value);
         if (!n) return fieldError(input, 'Scrivi un importo, per esempio 1500');
         onSave(n, per);
+        sheet.close();
+      });
+    }
+  });
+  return sheet;
+}
+
+// ---------- Versioni a confronto ----------
+export function compareSheet({ trips, current }) {
+  const totals = trips.map((t) => costs(t).total);
+  const best = Math.min(...totals.filter(Boolean));
+  return openSheet({
+    view: () => html`${head('Versioni a confronto')}
+      <div class="sheet-body">
+        <ul class="options">${trips.map((t, n) => {
+          const c = costs(t);
+          const parts = [['Volo', c.flight], ['Hotel', c.hotel], ['Spostamenti', c.transfers], ['Attività', c.extras]].filter(([, v]) => v);
+          return html`<li><a class="option ${t.id === current ? 'is-active' : ''}" href="#/t/${t.id}" data-close data-version="${t.id}">
+            <span class="row-title">${tripName(t)}</span><span class="row-price">${c.total ? euro(c.total) : '—'}</span>
+            <span class="muted row-sub">${dateRange(t.dep, t.ret)} · ${plural(nights(t), 'notte', 'notti')} · ${groupText(t.group)}</span>
+            <span class="muted row-sub">${parts.map(([name, v]) => `${name} ${euro(v)}`).join(' · ') || 'Prezzi non ancora trovati'}</span>
+            <span class="row-sub ${totals[n] === best ? 'down' : 'muted'}">${!c.total ? '' : totals[n] === best ? (totals.filter((x) => x === best).length > 1 ? 'Stesso prezzo' : 'La più economica') : `${euro(totals[n] - best)} in più`}${c.total && !c.complete ? ' · parziale' : ''}${t.id === current ? ' · aperta ora' : ''}</span>
+          </a></li>`;
+        })}</ul>
+      </div>`
+  });
+}
+
+// ---------- Prima di partire ----------
+export function todoSheet({ onSave }) {
+  const sheet = openSheet({
+    view: () => html`${head('Da fare prima di partire')}
+      <form id="todoForm" novalidate><div class="sheet-body">
+        <label class="field-label" for="todoText">Cosa</label>
+        <input class="input" id="todoText" maxlength="80" autocomplete="off" placeholder="Es. Prenotare il parcheggio" autofocus />
+      </div><div class="sheet-foot"><button type="submit" class="btn btn-main">Aggiungi</button></div></form>`,
+    bind(el) {
+      el.querySelector('#todoForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const input = el.querySelector('#todoText');
+        if (!input.value.trim()) return fieldError(input, 'Scrivi cosa c’è da fare');
+        onSave(input.value.trim());
         sheet.close();
       });
     }

@@ -50,6 +50,25 @@ export function comparePrice(kind, job, items, ref, now = Date.now()) {
   return { ref: { key, price: Math.max(base ?? price, price), at: now }, drop: null };
 }
 
+// Tells when the trip total crosses the budget. "prices" holds the new price of each checked kind;
+// "prev" is the side it was on at the last check ("over" / "under").
+export function budgetChange(jobs, prices, prev) {
+  const limit = Number(jobs?.budget?.limit);
+  if (!(limit > 0)) return { state: null, note: null };
+  let total = Number(jobs.budget.fixed) || 0;
+  let seen = total;
+  for (const [kind, job] of Object.entries(jobs)) {
+    if (!job?.action) continue;
+    const price = prices[kind] ?? job.price;
+    if (!price || !job.price) return { state: prev || null, note: null }; // incomplete total: nothing to say
+    total += price;
+    seen += job.price;
+  }
+  const side = (n) => (n > limit ? "over" : "under");
+  const state = side(total);
+  return { state, note: state !== (prev || side(seen)) ? { over: state === "over", total, limit } : null };
+}
+
 const euro = (n) => `€\u00a0${Math.round(n).toLocaleString("it-IT", { useGrouping: "always" })}`;
 
 export function dropMessage(tripId, name, drops) {
@@ -66,4 +85,14 @@ export function dropMessage(tripId, name, drops) {
     ? drops.map((x) => `${label(x)} ${euro(x.price)} (−${euro(x.by)})`).join(", ")
     : `${euro(d.by)} in meno. Tocca per aprire il viaggio.`;
   return { title, body, tag: `trip-${tripId}`, url: `#/t/${tripId}` };
+}
+
+export function budgetMessage(tripId, name, note) {
+  const trip = String(name || "Il tuo viaggio").slice(0, 60);
+  return {
+    title: note.over ? `${trip}: il totale ha superato il budget` : `${trip}: il totale è tornato nel budget`,
+    body: `Ora ${euro(note.total)} su ${euro(note.limit)}. Tocca per aprire il viaggio.`,
+    tag: `budget-${tripId}`,
+    url: `#/t/${tripId}`,
+  };
 }

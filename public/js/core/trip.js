@@ -103,6 +103,9 @@ export function copyTrip(trip, all, now = Date.now()) {
   const { shareToken: _link, ...rest } = structuredClone(trip);
   return { ...rest, id: newId(), createdAt: now, updatedAt: now, watch: false, variant: versions.length ? Math.max(...versions) + 1 : undefined };
 }
+// Tutte le versioni dello stesso viaggio, dalla prima
+export const versionsOf = (trip, all) =>
+  all.filter((t) => baseName(t) === baseName(trip)).sort((a, b) => (a.variant || 1) - (b.variant || 1));
 function baseName(t) {
   if (!t.route) return t.destination.city;
   const { stops } = t.route;
@@ -394,12 +397,12 @@ export function costs(trip) {
   return { flight, hotel, transfers, extras, total, perPerson: total / people, complete: flight !== null && hotels.every((p) => p !== null) };
 }
 
-// Dove si ritira e si riconsegna l'auto a noleggio: gli aeroporti del volo scelto, se si conoscono
+// Dove si ritira e si riconsegna l'auto a noleggio: gli aeroporti scelti a mano, poi quelli del volo
 export function carPlan(trip) {
   const flight = currentQuote(trip, 'flight')?.item;
   return {
-    pickup: flight?.outbound?.destination || trip.destination.iata,
-    dropoff: flight?.inbound?.origin || returnFrom(trip).iata,
+    pickup: trip.carFrom || flight?.outbound?.destination || trip.destination.iata,
+    dropoff: trip.carTo || (isOpenJaw(trip) ? flight?.inbound?.origin || returnFrom(trip).iata : trip.carFrom || flight?.outbound?.destination || trip.destination.iata),
     pickupDate: stay(trip, 'hotel').checkIn,
     dropoffDate: trip.ret
   };

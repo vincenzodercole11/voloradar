@@ -1,5 +1,5 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { comparePrice, dropMessage, followed } from "./drops.js";
+import { budgetChange, budgetMessage, comparePrice, dropMessage, followed } from "./drops.js";
 import { notifyUser, pushKeys } from "./push.ts";
 
 // Daily price check for saved trips, started by pg_cron (see supabase/price-watch.sql).
@@ -51,20 +51,30 @@ async function checkKind(trip: any, kind: string): Promise<any[] | null | false>
   }
 }
 
-// Compares the new prices with the last known ones and notifies the trip's owner if they dropped
+// Compares the new prices with the last known ones and notifies the trip's owner if they dropped,
+// or if the total crossed the budget
 async function notifyDrops(trip: any, results: Record<string, any[] | null | false>) {
   const { data, error } = await db.from("price_watch_state").select("refs").eq("trip_id", trip.trip_id).single();
   if (error) throw error;
   const refs = { ...data.refs };
   const drops = [];
+  const prices: Record<string, number> = {};
   for (const [kind, items] of Object.entries(results)) {
     if (!items) continue;
     const { ref, drop } = comparePrice(kind, trip.jobs[kind], items, refs[kind]);
     refs[kind] = ref;
     if (drop) drops.push(drop);
+    const price = followed(kind, trip.jobs[kind], items)?.price;
+    if (price) prices[kind] = price;
   }
+  const budget = budgetChange(trip.jobs, prices, refs.budget);
+  refs.budget = budget.state;
+  const messages = [
+    drops.length ? dropMessage(trip.trip_id, trip.jobs.name, drops) : null,
+    budget.note ? budgetMessage(trip.trip_id, trip.jobs.name, budget.note) : null,
+  ].filter(Boolean);
   // If no device could be reached, keep the old prices: the next check tries again
-  if (drops.length && !(await notifyUser(db, trip.user_id, dropMessage(trip.trip_id, trip.jobs.name, drops)))) return;
+  for (const message of messages) if (!(await notifyUser(db, trip.user_id, message))) return;
   const { error: failed } = await db.from("price_watch_state").update({ refs }).eq("trip_id", trip.trip_id);
   if (failed) throw failed;
 }

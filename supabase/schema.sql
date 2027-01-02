@@ -146,3 +146,56 @@ revoke all on function public.shared_trip(text) from public;
 grant execute on function public.share_trip(uuid) to authenticated;
 grant execute on function public.unshare_trip(uuid) to authenticated;
 grant execute on function public.shared_trip(text) to anon, authenticated;
+
+-- "Like" votes on a shared trip's activities, cast by whoever has the link (no account: a random id per device).
+create table if not exists public.trip_votes (
+  trip_id uuid not null references public.trips(id) on delete cascade,
+  item_id text not null,
+  voter text not null,
+  created_at timestamptz not null default now(),
+  primary key (trip_id, item_id, voter)
+);
+-- No policies on purpose: the table is reached only through the two functions below.
+alter table public.trip_votes enable row level security;
+
+create or replace function public.vote_item(token text, item text, who text, liked boolean)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare t uuid;
+begin
+  select id into t from public.trips where share_token = token and length(token) >= 32;
+  if t is null or length(item) not between 1 and 64 or length(who) not between 16 and 64 then return; end if;
+  if liked then
+    if (select count(*) from public.trip_votes v where v.trip_id = t) < 3000 then
+      insert into public.trip_votes (trip_id, item_id, voter) values (t, item, who) on conflict do nothing;
+    end if;
+  else
+    delete from public.trip_votes v where v.trip_id = t and v.item_id = item and v.voter = who;
+  end if;
+end;
+$$;
+
+create or replace function public.shared_votes(token text, who text)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(jsonb_object_agg(s.item_id, jsonb_build_object('n', s.n, 'mine', s.mine)), '{}'::jsonb)
+    from (
+      select v.item_id, count(*) as n, bool_or(v.voter = who) as mine
+        from public.trip_votes v
+        join public.trips t on t.id = v.trip_id
+       where t.share_token = token and length(token) >= 32
+       group by v.item_id
+    ) s;
+$$;
+
+revoke all on function public.vote_item(text, text, text, boolean) from public;
+revoke all on function public.shared_votes(text, text) from public;
+grant execute on function public.vote_item(text, text, text, boolean) to anon, authenticated;
+grant execute on function public.shared_votes(text, text) to anon, authenticated;

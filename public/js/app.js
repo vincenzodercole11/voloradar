@@ -1,23 +1,25 @@
 // Collega stato, ricerche, account e interfaccia.
 import { search } from './api.js';
-import { placeFrom, searchName } from './airports.js';
+import { coordsOf, placeFrom, searchName } from './airports.js';
 import { citiesOf, countryNamed, countryOf, customCity } from './countries.js';
 import { createGround } from './ground.js';
 import { createStore } from './core/store.js';
 import { createQuotes } from './core/quotes.js';
 import { createSync } from './core/sync.js';
 import {
-  applyResults, bookItem, copyTrip, createTrip, currentQuote, filtersOf, isValidTrip, hotelFiltersOf, hotelKinds, minNights, nights, normalizeGroup, pinItem, setDates, setDestination, setLeg, setRoute,
+  applyResults, bookItem, copyTrip, createTrip, currentQuote, filtersOf, isValidTrip, hotelFiltersOf, hotelKind, hotelKinds, minNights, newId, stay, todayIso, versionsOf, nights, normalizeGroup, pinItem, setDates, setDestination, setLeg, setRoute,
   shiftDeparture, stopsOf, tripName
 } from './core/trip.js';
 import { addDaysIso } from './italianCalendar.js';
 import * as cloud from './supabaseClient.js';
 import { disablePush, enablePush, pushStatus } from './push.js';
 import { createTranslator } from './translate.js';
+import { createWeather } from './weather.js';
+import { todosOf } from './checklist.js';
 import { tripCalendar } from './calendar.js';
 import { homeView, sharedView, tripView, tripText } from './ui/views.js';
 import {
-  accountSheet, addItemSheet, budgetSheet, citiesSheet, datesSheet, editItemSheet, groupSheet, legSheet, mergeStops, placeSheet, quoteSheet, routeSheet, shareSheet
+  accountSheet, addItemSheet, budgetSheet, citiesSheet, datesSheet, editItemSheet, groupSheet, legSheet, mergeStops, placeSheet, quoteSheet, routeSheet, shareSheet, todoSheet, compareSheet
 } from './ui/sheets.js';
 
 const root = document.getElementById('app');
@@ -32,6 +34,51 @@ const store = createStore(localStorage);
 const quotes = createQuotes({ store, search, onChange: requestRender });
 const ground = createGround();
 const translator = createTranslator();
+const weather = createWeather();
+
+// Clima di ogni tappa: la posizione è quella della città, o dell'aeroporto se non si trova
+async function spotOf(stop) {
+  const airport = () => { const c = coordsOf(stop.gate?.iata || stop.iata); return c ? { lat: c[0], lon: c[1] } : null; };
+  if (!stop.query) return airport() || ground.locate({ ...stop, query: searchName(stop) }).catch(() => null);
+  return (await ground.locate(stop).catch(() => null)) || airport();
+}
+async function loadWeather(id) {
+  const trip = store.get(id);
+  if (!trip || trip.ret < todayIso()) return;
+  await Promise.all(hotelKinds(trip).map(async (kind) => {
+    const { stop, checkIn, checkOut } = stay(trip, kind);
+    if (weather.get(stop.city, checkIn, checkOut)) return;
+    const spot = await spotOf(stop);
+    if (spot && await weather.load(spot, stop.city, checkIn, checkOut)) requestRender();
+  }));
+}
+
+// Voti del gruppo sulle attività di un viaggio condiviso
+const voter = () => {
+  let id = localStorage.getItem('ourtrip-voter');
+  if (!id) localStorage.setItem('ourtrip-voter', id = crypto.randomUUID());
+  return id;
+};
+let votes = { token: null, map: {} };
+const votesFor = (token) => (token && votes.token === token ? votes.map : {});
+async function loadVotes(token) {
+  if (!token) return;
+  try {
+    const map = (await cloud.fetchVotes(token, voter())) || {};
+    votes = { token, map };
+    requestRender();
+  } catch (err) {
+    console.warn('Voti non scaricati:', err?.message || err);
+  }
+}
+
+// Tutto ciò che serve dalla rete per il viaggio aperto. Senza connessione si guardano i dati salvati.
+function warm(id) {
+  if (!navigator.onLine) return;
+  quotes.ensure(id);
+  loadWeather(id);
+  loadVotes(store.get(id)?.shareToken);
+}
 const sync = createSync({
   store,
   cloud,
@@ -61,6 +108,7 @@ async function loadShared() {
     const trip = await cloud.fetchShared(token);
     if (sharedToken() !== token) return;
     shared = isValidTrip(trip) ? { token, trip, error: '' } : { token, trip: null, error: 'gone' };
+    if (shared.trip) loadVotes(token);
   } catch (err) {
     console.warn('Viaggio condiviso non scaricato:', err?.message || err);
     if (sharedToken() !== token) return;
@@ -97,8 +145,11 @@ function render() {
   }
   const key = root.contains(document.activeElement) ? document.activeElement.dataset.key : null;
   const guest = sharedToken() && shared.token === sharedToken() ? shared : null;
-  root.innerHTML = guest ? sharedView({ shared: guest, user: name })
-    : trip ? tripView({ trip, user: name, quotes, push }) : homeView({ trips: store.list(), user: name });
+  const climate = (i) => { const { stop, checkIn, checkOut } = stay(trip, hotelKind(i)); return weather.get(stop.city, checkIn, checkOut); };
+  const page = guest ? sharedView({ shared: { ...guest, votes: votesFor(guest.token) }, user: name })
+    : trip ? tripView({ trip, user: name, quotes, push, versions: versionsOf(trip, store.list()).length, weather: climate, votes: votesFor(trip.shareToken) })
+      : homeView({ trips: store.list(), user: name });
+  root.innerHTML = `${navigator.onLine ? '' : '<p class="offline" role="status">Senza connessione: vedi i dati salvati su questo dispositivo.</p>'}${page}`;
   const titled = guest?.trip || trip;
   document.title = titled ? `${tripName(titled)} · OurTrip` : 'OurTrip';
   if (key) root.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
@@ -124,7 +175,7 @@ const tripNow = () => store.get(currentId());
 function change(fn) {
   const id = currentId();
   store.update(id, fn);
-  quotes.ensure(id);
+  warm(id);
 }
 
 const tripActions = {
@@ -270,7 +321,25 @@ const actions = {
     }
   },
   unwatch: () => change((t) => ({ ...t, watch: false })),
-  refresh: () => quotes.refresh(currentId()),
+  refresh: () => (navigator.onLine ? quotes.refresh(currentId()) : toast('Senza connessione non posso aggiornare i prezzi.')),
+  compare: () => compareSheet({ trips: versionsOf(tripNow(), store.list()), current: currentId() }),
+  // Le spunte non toccano i prezzi: niente nuove ricerche
+  todo: (id) => store.update(currentId(), (t) => ({ ...t, todos: todosOf(t).map((x) => (x.id === id ? { ...x, done: !x.done } : x)) })),
+  'drop-todo': (id) => store.update(currentId(), (t) => ({ ...t, todos: todosOf(t).filter((x) => x.id !== id) })),
+  'add-todo': () => todoSheet({ onSave: (text) => store.update(currentId(), (t) => ({ ...t, todos: [...todosOf(t), { id: newId(), text, done: false }] })) }),
+  async like(id) {
+    const token = sharedToken();
+    const before = votesFor(token)[id] || { n: 0, mine: false };
+    const set = (v) => { votes = { token, map: { ...votesFor(token), [id]: v } }; requestRender(); };
+    set({ n: before.n + (before.mine ? -1 : 1), mine: !before.mine });
+    try {
+      await cloud.voteItem(token, id, voter(), !before.mine);
+    } catch (err) {
+      console.warn('Voto non salvato:', err?.message || err);
+      set(before);
+      toast('Voto non salvato. Riprova.');
+    }
+  },
   'pick-date': (dep) => change((t) => (dep === t.dep ? t : shiftDeparture(t, dep))),
   'edit-destination': () => (tripNow().route ? editStops() : editPlace()),
   'edit-stops': editStops,
@@ -357,7 +426,7 @@ root.addEventListener('click', (e) => {
 window.addEventListener('hashchange', () => {
   render();
   window.scrollTo(0, 0);
-  if (currentId()) quotes.ensure(currentId());
+  if (currentId()) warm(currentId());
   loadShared();
 });
 // Un'altra scheda ha modificato i dati
@@ -367,7 +436,7 @@ document.addEventListener('visibilitychange', () => {
   if (user) sync.pull();
   loadShared();
   quotes.forgetErrors();
-  if (currentId()) quotes.ensure(currentId());
+  if (currentId()) warm(currentId());
 });
 
 // ---------- Account ----------
@@ -443,8 +512,22 @@ const auth = {
 };
 
 render();
-if (currentId()) quotes.ensure(currentId());
+if (currentId()) warm(currentId());
 loadShared();
+window.addEventListener('offline', requestRender);
+window.addEventListener('online', () => {
+  requestRender();
+  quotes.forgetErrors();
+  if (currentId()) warm(currentId());
+  loadShared();
+});
 cloud.onAuthStateChange((u) => { if (u) setUser(u); });
 cloud.initSupabase().then(({ user: u }) => { if (u) setUser(u); });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+// Dopo la prima visita l'app si apre anche senza rete: il service worker conserva i file appena caricati
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').then(async () => {
+    const reg = await navigator.serviceWorker.ready;
+    const files = performance.getEntriesByType('resource').map((e) => e.name).filter((u) => u.startsWith(`${location.origin}/`) && !u.includes('?'));
+    reg.active?.postMessage({ cache: [location.origin + location.pathname, ...files] });
+  }).catch(() => {});
+}

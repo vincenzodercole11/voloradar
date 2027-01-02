@@ -7,6 +7,7 @@ import {
 } from '../core/trip.js';
 import { addDaysIso, getItalianRedDayInfo } from '../italianCalendar.js';
 import { placeFrom } from '../airports.js';
+import { isAbroad, todosOf } from '../checklist.js';
 
 const icon = (d) => html`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 export const ICONS = {
@@ -48,7 +49,7 @@ export function homeView({ trips, user }) {
       </div>
       <ul class="trip-list">${next.map(tripRow)}</ul>
       ${past.length ? html`<h2 class="label">Passati</h2><ul class="trip-list is-past">${past.map(tripRow)}</ul>` : ''}
-      <p class="muted credits">Orari di treni e bus da <a class="link" href="https://transitous.org/sources/" target="_blank" rel="noopener">Transitous</a>. <a class="link" href="https://github.com/vincenzodercole11/voloradar/issues" target="_blank" rel="noopener">Contatti</a></p>
+      <p class="muted credits">Orari di treni e bus da <a class="link" href="https://transitous.org/sources/" target="_blank" rel="noopener">Transitous</a>, clima da <a class="link" href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. <a class="link" href="https://github.com/vincenzodercole11/voloradar/issues" target="_blank" rel="noopener">Contatti</a></p>
     </main>`;
 }
 
@@ -76,7 +77,7 @@ function trendText(delta) {
   return html`<span class="${delta < 0 ? 'down' : 'up'}">${delta < 0 ? '↓' : '↑'} ${euro(Math.abs(delta))}</span>`;
 }
 
-export function tripView({ trip, user, quotes, push }) {
+export function tripView({ trip, user, quotes, push, versions = 1, weather = () => null, votes = {} }) {
   const c = costs(trip);
   const n = nights(trip);
   const past = trip.dep < todayIso();
@@ -96,6 +97,7 @@ export function tripView({ trip, user, quotes, push }) {
         </p>
         <p class="muted">${plural(n, 'notte', 'notti')} · ${groupText(trip.group)}</p>
         ${past ? '' : html`<button type="button" class="link" data-do="edit-stops" data-key="stops">${trip.route ? 'Modifica itinerario' : 'Aggiungi altre città'}</button>`}
+        ${versions > 1 ? html`<button type="button" class="link" data-do="compare" data-key="compare">Confronta le ${versions} versioni</button>` : ''}
 
         <div class="total">
           <output class="total-value">${c.total ? euro(c.total) : busy ? '…' : '—'}</output>
@@ -117,12 +119,14 @@ export function tripView({ trip, user, quotes, push }) {
         ${!trip.flex && !past && !trip.flight?.booked ? html`<button type="button" class="link" data-do="flex" data-key="flex">Confronta i prezzi partendo qualche giorno prima o dopo</button>` : ''}
         ${datesStrip(trip, quotes)}
         ${totalChart(trip)}
-        ${trip.route ? itinerary(trip, quotes, past) : html`<section>
+        ${trip.route ? itinerary(trip, quotes, past, weather) : html`<section>
           <h2 class="label">Prenotazioni</h2>
+          ${climate(weather(0))}
           ${quoteRow(trip, 'flight', quotes, past)}
           ${quoteRow(trip, 'hotel', quotes, past)}
         </section>`}
-        ${program(trip)}
+        ${program(trip, false, votes)}
+        ${past ? '' : checklist(trip)}
         <div class="trip-actions">
           <button type="button" class="btn" data-do="share" data-key="share">Condividi</button>
           <button type="button" class="btn" data-do="calendar" data-key="calendar">Calendario</button>
@@ -264,7 +268,7 @@ export function sharedView({ shared, user }) {
               ${hotel ? fact(hotel.name || 'Hotel', hotel.price, [hotel.manual ? '' : hotel.area, hotel.breakfastIncluded && 'colazione inclusa'].filter(Boolean).join(' · ') || 'Hotel') : fact('Hotel', 0, 'Prezzo non ancora trovato')}`;
           })}
         </section>
-        ${program(trip, true)}
+        ${program(trip, true, shared.votes || {})}
         <div class="trip-actions">
           <button type="button" class="btn btn-main" data-do="import-shared" data-key="import">Salva tra i miei viaggi</button>
           <button type="button" class="btn" data-do="reload-shared" data-key="reload">Aggiorna</button>
@@ -366,7 +370,7 @@ function quoteRow(trip, kind, quotes, past) {
   let price = '';
   if (item) {
     title = (kind === 'flight' ? item.airlineName : item.name) || name;
-    sub = item.manual ? name : kind === 'flight' ? html`${legLines(item.outbound, trip.dep)}${item.inbound ? legLines(item.inbound, trip.ret) : ''}` : [where ? 'Hotel' : item.area, item.breakfastIncluded && 'colazione inclusa'].filter(Boolean).join(' · ');
+    sub = item.manual ? name : kind === 'flight' ? html`${legLines(item.outbound, trip.dep)}${item.inbound ? legLines(item.inbound, trip.ret) : ''}` : [item.address || (where ? 'Hotel' : item.area), item.breakfastIncluded && 'colazione inclusa'].filter(Boolean).join(' · ');
     price = euro(item.price);
   } else if (state === 'loading') sub = 'Cerco le offerte';
   else if (state === 'error') sub = 'Ricerca non riuscita: tocca per riprovare o inserire il prezzo';
@@ -390,7 +394,25 @@ function quoteRow(trip, kind, quotes, past) {
 
 export const MODE_TEXT = { train: 'Treno', bus: 'Bus', car: 'Auto', flight: 'Volo' };
 // Volo, poi per ogni tappa: come ci si arriva e dove si dorme
-function itinerary(trip, quotes, past) {
+// Com'era il tempo negli stessi giorni dell'ultimo anno disponibile
+const climate = (w) => (w ? html`<p class="muted note">Nel ${w.year}, in questi giorni: da ${w.min}° a ${w.max}°, ${w.wet ? `pioggia ${w.wet === 1 ? 'un giorno' : `${w.wet} giorni`} su ${w.days}` : 'senza pioggia'}.</p>` : '');
+
+function checklist(trip) {
+  const todos = todosOf(trip);
+  return html`<section>
+    <div class="section-head">
+      <h2 class="label">Prima di partire</h2>
+      <button type="button" class="link" data-do="add-todo" data-key="add-todo">Aggiungi</button>
+    </div>
+    ${todos.length ? html`<p class="muted">${todos.filter((t) => t.done).length} di ${todos.length} fatte</p>` : ''}
+    <ul class="todos">${todos.map((t) => html`<li>
+      <button type="button" class="todo" role="checkbox" aria-checked="${t.done ? 'true' : 'false'}" data-do="todo" data-arg="${t.id}" data-key="todo-${t.id}"><span class="box" aria-hidden="true">${t.done ? '✓' : ''}</span><span>${t.text}</span></button>
+      <button type="button" class="icon-btn" data-do="drop-todo" data-arg="${t.id}" data-key="drop-${t.id}" aria-label="Togli: ${t.text}">${ICONS.close}</button></li>`)}</ul>
+    ${isAbroad(trip) ? html`<p class="muted">Documenti e visti cambiano da Paese a Paese: controlla su <a class="link" href="https://www.viaggiaresicuri.it" target="_blank" rel="noopener noreferrer">Viaggiare Sicuri</a>.</p>` : ''}
+  </section>`;
+}
+
+function itinerary(trip, quotes, past, weather) {
   const stops = stopsOf(trip);
   return html`<section class="itinerary">
     <h2 class="label">Itinerario</h2>
@@ -405,6 +427,7 @@ function itinerary(trip, quotes, past) {
           <span class="muted row-sub">${stops[i - 1].city} → ${stop.city}, ${dayMonth(checkIn)}${leg?.flight ? ` · ${legText(leg.flight.outbound)}` : leg?.ride ? ` · ${rideText(leg.ride)}` : ''}</span>
           <span class="row-tag muted">${!leg ? '' : leg.day && leg.day !== checkIn ? 'data cambiata, ricontrolla' : leg.price ? '' : 'costo da inserire'}</span></button>` : ''}
         <h3 class="stop"><span>${stop.city}</span>${past ? html`<span class="muted">${dateRange(checkIn, checkOut)} · ${plural(n, 'notte', 'notti')}</span>` : html`<button type="button" class="link" data-do="edit-stops" data-key="stop-${i}" aria-label="Cambia le date di ${stop.city}">${dateRange(checkIn, checkOut)} · ${plural(n, 'notte', 'notti')}</button>`}</h3>
+        ${climate(weather(i))}
         ${quoteRow(trip, kind, quotes, past)}`;
     })}
     <p class="muted stop-end">${dayMonth(trip.ret)}: volo di ritorno da ${returnFrom(trip).city}, già nel prezzo del volo</p>
@@ -418,13 +441,19 @@ function cityOn(trip, day) {
   return ` · ${stop.city}`;
 }
 
-function program(trip, readonly = false) {
+function program(trip, readonly = false, votes = {}) {
   const byDay = new Map();
   for (const i of sorted(trip.items)) byDay.set(i.day, [...(byDay.get(i.day) || []), i]);
   const days = [...byDay.keys()];
   if (readonly && !trip.items.length) return '';
+  // Chi apre il link mette "mi piace"; chi ha creato il viaggio vede quanti sono
+  const likes = (i) => {
+    const v = votes[i.id];
+    if (!readonly) return v?.n ? html`<span class="muted row-sub votes">♥ ${plural(v.n, 'voto', 'voti')} dal gruppo</span>` : '';
+    return html`<span class="row-sub votes"><button type="button" class="link" data-do="like" data-arg="${i.id}" data-key="like-${i.id}" aria-pressed="${v?.mine ? 'true' : 'false'}">${v?.mine ? '♥ Ti piace' : '♡ Mi piace'}</button>${v?.n ? html` <span class="muted">${plural(v.n, 'voto', 'voti')}</span>` : ''}</span>`;
+  };
   const body = (i) => html`<span class="row-title">${i.time ? html`<span class="time">${i.time}</span> ` : ''}${i.title}</span><span class="row-price">${i.price ? euro(itemTotal(trip, i)) : 'gratis'}</span>
-    ${i.price && i.per === 'person' && headcount(trip.group) > 1 ? html`<span class="muted row-sub">${euro(i.price)} a persona</span>` : ''}`;
+    ${i.price && i.per === 'person' && headcount(trip.group) > 1 ? html`<span class="muted row-sub">${euro(i.price)} a persona</span>` : ''}${likes(i)}`;
   return html`<section>
     <div class="section-head">
       <h2 class="label">Attività e spese</h2>

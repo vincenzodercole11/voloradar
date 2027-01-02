@@ -1,5 +1,5 @@
 // Rete prima di tutto (sempre rivalidata, così i moduli JS sono della stessa versione); cache solo offline.
-const CACHE = 'ourtrip-v1';
+const CACHE = 'ourtrip-v2';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => {
@@ -26,12 +26,25 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// Avviso di ribasso inviato dalla funzione "price-watch"
+// Alla prima visita la pagina è già caricata quando questo file entra in funzione:
+// l'app manda l'elenco dei propri file, così la volta dopo si apre anche senza rete
+self.addEventListener('message', (event) => {
+  const list = Array.isArray(event.data?.cache) ? event.data.cache : [];
+  const urls = list.filter((u) => typeof u === 'string' && u.startsWith(`${self.location.origin}/`)).slice(0, 80);
+  if (!urls.length) return;
+  event.waitUntil(caches.open(CACHE).then((cache) => Promise.all(urls.map(async (u) => {
+    if (await cache.match(u)) return;
+    const res = await fetch(u, { cache: 'no-cache', credentials: 'same-origin' }).catch(() => null);
+    if (res?.ok) await cache.put(u, res);
+  }))));
+});
+
+// Avviso inviato dalla funzione "price-watch"
 self.addEventListener('push', (event) => {
   let msg = {};
   try { msg = event.data.json(); } catch { /* messaggio senza testo */ }
   event.waitUntil(self.registration.showNotification(msg.title || 'OurTrip', {
-    body: msg.body || 'Un prezzo che segui è sceso.',
+    body: msg.body || 'Ci sono novità su un viaggio che segui.',
     tag: msg.tag || 'ourtrip',
     renotify: true,
     lang: 'it',

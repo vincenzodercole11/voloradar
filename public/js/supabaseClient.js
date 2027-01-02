@@ -248,20 +248,25 @@ export async function unshareTrip(id) {
   if (error) throw error;
 }
 
-// Chi apre un link non ha un account: basta la chiave pubblica. null = link non più valido
-export async function fetchShared(token) {
+// Chi apre un link non ha un account: basta la chiave pubblica
+async function publicRpc(name, body) {
   const env = window.__VOLORADAR_ENV__ || {};
   const url = (env.SUPABASE_URL || '').trim().replace(/\/$/, '');
   const key = (env.SUPABASE_ANON_KEY || '').trim();
-  const res = await fetch(`${url}/rest/v1/rpc/shared_trip`, {
+  const res = await fetch(`${url}/rest/v1/rpc/${name}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', apikey: key, Authorization: `Bearer ${key}` },
-    body: JSON.stringify({ token }),
+    body: JSON.stringify(body),
     signal: AbortSignal.timeout(20000)
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  return res.status === 204 ? null : res.json();
 }
+// null = link non più valido
+export const fetchShared = (token) => publicRpc('shared_trip', { token });
+// { idAttività: { n: voti, mine: ho votato io } }
+export const fetchVotes = (token, who) => publicRpc('shared_votes', { token, who });
+export const voteItem = (token, item, who, liked) => publicRpc('vote_item', { token, item, who, liked });
 
 export async function deleteTrip(userId, id) {
   const client = await ensureSupabase();

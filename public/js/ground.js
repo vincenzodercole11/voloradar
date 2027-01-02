@@ -121,7 +121,7 @@ export function createGround(fetcher = (...a) => fetch(...a)) {
   }
 
   // { options, day }: "day" è diverso da quello chiesto se gli orari di quella data non sono ancora pubblicati
-  return (from, to, mode, day, hour = 8) => once([from.query, to.query, mode, day, mode === 'car' ? '' : hour].join('|'), async () => {
+  const rides = (from, to, mode, day, hour = 8) => once([from.query, to.query, mode, day, mode === 'car' ? '' : hour].join('|'), async () => {
     const [a, b] = await Promise.all([locate(from), locate(to)]);
     if (!a || !b) return { options: [], day };
     const options = await plan(a, b, mode, day, hour);
@@ -130,4 +130,7 @@ export function createGround(fetcher = (...a) => fetch(...a)) {
     const near = addDaysIso(day, -7 * Math.floor((ahead - 7) / 7));
     return { options: await plan(a, b, mode, near, hour), day: near };
   });
+  // Dove si trova una tappa: serve anche al meteo
+  rides.locate = locate;
+  return rides;
 }
