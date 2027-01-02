@@ -402,6 +402,58 @@ export async function runBrowserE2ETests() {
       'Even if initial boot CDN fails once, subsequent login MUST update header button to jova6971'
     );
     assert.equal(lazyLoginUI.isLogged, true);
+
+    // 7. Search flow: errors vs empty results, valid return date, booking link, HTML escaping
+    await navigateAndWait(baseUrl);
+    const searchUI = await cdp.evaluate(`(async () => {
+      const wait = () => new Promise((r) => setTimeout(r, 80));
+      const $ = (id) => document.getElementById(id);
+      const leg = { origin: 'ROM', destination: 'LON', departureTime: '09:00', arrivalTime: '13:00', durationMinutes: 240, stops: 2, layovers: ['FRA', 'MUC'] };
+      const flight = { airlineCode: 'AZ', airlineName: '<b>ITA</b>', flightNumber: 'AZ 1', price: 100, cabinLabel: 'ECONOMY', outbound: leg, inbound: leg };
+      let reply = { ok: false, error: 'boom' };
+      let sent = null;
+      window.fetch = async (_url, opts) => {
+        sent = JSON.parse(opts.body).params;
+        return new Response(JSON.stringify(reply), { status: 200 });
+      };
+      const dest = $('destinationInput');
+      dest.value = 'londra';
+      dest.dispatchEvent(new Event('input', { bubbles: true }));
+      dest.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      dest.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      const keyboardIata = dest.dataset.iata;
+
+      // Only a new, later departure is picked: the old return date must not survive
+      $('calNextMonthBtn').click();
+      $('calNextMonthBtn').click();
+      document.querySelectorAll('#calGrid .cal-day')[14].click();
+
+      $('searchForm').requestSubmit();
+      await wait();
+      const errorText = $('inlineSearchStatus').textContent;
+      reply = { ok: true, items: [] };
+      $('searchForm').requestSubmit();
+      await wait();
+      const emptyText = $('inlineSearchStatus').textContent;
+      reply = { ok: true, items: [flight] };
+      $('searchForm').requestSubmit();
+      await wait();
+      return {
+        keyboardIata, errorText, emptyText, sent,
+        stops: document.querySelector('.leg-stops').textContent.trim(),
+        airline: document.querySelector('.airline-title').textContent,
+        href: document.querySelector('.flight-book-link').href,
+        noOverflow: document.documentElement.scrollWidth <= window.innerWidth
+      };
+    })()`);
+    assert.equal(searchUI.keyboardIata, 'LON', 'Arrow + Enter must pick the highlighted airport');
+    assert.match(searchUI.errorText, /non è riuscita/, 'Service errors must not be reported as "no flights"');
+    assert.match(searchUI.emptyText, /Nessun volo disponibile/);
+    assert.ok(searchUI.sent.returnDate > searchUI.sent.departureDate, 'Return date must follow departure date');
+    assert.equal(searchUI.stops, '2 scali (FRA, MUC)');
+    assert.equal(searchUI.airline, '<b>ITA</b>', 'API text must be escaped, not rendered as HTML');
+    assert.ok(decodeURIComponent(searchUI.href).includes(`on ${searchUI.sent.departureDate} through ${searchUI.sent.returnDate}`));
+    assert.equal(searchUI.noOverflow, true);
     assert.deepEqual(cdp.exceptions, [], `Uncaught exceptions during E2E flow: ${cdp.exceptions.join('; ')}`);
   } finally {
     try { cdp?.ws?.close(); } catch {}

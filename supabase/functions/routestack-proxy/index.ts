@@ -122,10 +122,17 @@ function normalizeFlightLeg(segs: any[], fallbackOrigin: string, fallbackDest: s
   const last = list[list.length - 1] || first;
   const depRaw = first.departureTime || first.departureDateTime || first.departTime || "";
   const arrRaw = last.arrivalTime || last.arrivalDateTime || last.arriveTime || "";
-  const totalDur = list.reduce(
-    (acc, s) => acc + parseMinutes(s.triptime ?? s.duration ?? s.journeyDuration, s.departureTime, s.arrivalTime),
-    0,
-  );
+  const segDep = (s: any) => String(s.departureTime || s.departureDateTime || s.departTime || "");
+  const segArr = (s: any) => String(s.arrivalTime || s.arrivalDateTime || s.arriveTime || "");
+  // Flight time plus time spent at layovers (both ends of a layover share the same local timezone)
+  const totalDur = list.reduce((acc, s, i) => {
+    const flying = parseMinutes(s.triptime ?? s.duration ?? s.journeyDuration, segDep(s), segArr(s));
+    const waitMs = i > 0 ? new Date(segDep(s)).getTime() - new Date(segArr(list[i - 1])).getTime() : 0;
+    return acc + flying + (waitMs > 0 ? Math.round(waitMs / 60000) : 0);
+  }, 0);
+  const isoDay = (v: unknown) => String(v).match(/^\d{4}-\d{2}-\d{2}/)?.[0] || "";
+  const depDay = isoDay(depRaw);
+  const arrDay = isoDay(arrRaw);
   const layovers = list.length > 1
     ? list.slice(0, -1).map((s) => s.arrival || s.arrivalAirport || s.destination).filter(Boolean)
     : [];
@@ -135,7 +142,7 @@ function normalizeFlightLeg(segs: any[], fallbackOrigin: string, fallbackDest: s
     destination: last.arrival || last.arrivalAirport || last.destination || fallbackDest,
     departureTime: formatTime(depRaw),
     arrivalTime: formatTime(arrRaw),
-    nextDay: false,
+    nextDay: Boolean(depDay && arrDay && arrDay > depDay),
     durationMinutes: totalDur || 120,
     stops: Math.max(0, list.length - 1),
     layovers,

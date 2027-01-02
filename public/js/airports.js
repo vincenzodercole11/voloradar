@@ -1,4 +1,4 @@
-import { WORLD_AIRPORTS_RAW } from './worldAirportsData.js?v=20270102t';
+import { WORLD_AIRPORTS_RAW } from './worldAirportsData.js?v=20270102u';
 
 const CURATED_AIRPORTS = [
   // Città multi-aeroporto (qualsiasi scalo della città)

@@ -1,5 +1,5 @@
-import { findAirports, extractIata } from './airports.js?v=20270102t';
-import { searchFlightsWithFallback } from './travelEngine.js?v=20270102t';
+import { findAirports, extractIata } from './airports.js?v=20270102u';
+import { searchFlightsWithFallback } from './travelEngine.js?v=20270102u';
 import {
   initSupabase,
   getSupabaseStatus,
@@ -10,8 +10,8 @@ import {
   signOutUser,
   fetchTravelerProfile,
   saveTravelerProfile
-} from './supabaseClient.js?v=20270102t';
-import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102t';
+} from './supabaseClient.js?v=20270102u';
+import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102u';
 
 const PROFILE_STORAGE_KEY = 'voloradar_traveler_profile_v1';
 
@@ -32,6 +32,8 @@ const CABIN_LABELS = {
   BUSINESS: 'Business',
   FIRST: 'First'
 };
+
+const SEARCH_FAILED_MSG = 'La ricerca non è riuscita. Controlla la connessione e riprova tra poco.';
 
 const SHORT_MONTHS_IT = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'];
 const SHORT_DAYS_IT = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'];
@@ -63,6 +65,7 @@ const state = {
   multiLegs: [],
   activeMultiLegCalIdx: null,
   allFlights: [],
+  bookingUrl: '',
   sortBy: 'price',
   directOnly: false
 };
@@ -153,8 +156,16 @@ const directOnlyToggle = document.getElementById('directOnlyToggle');
 const flightsList = document.getElementById('flightsList');
 
 // ==================== HELPERS ====================
+const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
+}
+
 function formatDateISO(date) {
-  return date.toISOString().slice(0, 10);
+  // Data locale: con toISOString() dopo mezzanotte in Italia risulterebbe ancora ieri
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 function formatHumanDate(iso) {
@@ -221,10 +232,10 @@ function setupAutocomplete(inputEl, listEl, { onSelect } = {}) {
     listEl.innerHTML = matches
       .map(
         (a) => `
-      <li class="suggestion-item" role="option" data-iata="${a.iata}" data-city="${a.city}" data-label="${a.city} (${a.iata})">
+      <li class="suggestion-item" role="option" aria-selected="false" data-iata="${a.iata}" data-city="${esc(a.city)}" data-label="${esc(a.city)} (${a.iata})">
         <div>
-          <div class="suggestion-city">${a.city}${a.isCity ? '<span class="city-pill">Tutti</span>' : ''}</div>
-          <div class="suggestion-airport">${a.name} · ${a.country}</div>
+          <div class="suggestion-city">${esc(a.city)}${a.isCity ? '<span class="city-pill">Tutti</span>' : ''}</div>
+          <div class="suggestion-airport">${esc(a.name)} · ${esc(a.country)}</div>
         </div>
         <span class="suggestion-iata">${a.iata}</span>
       </li>`
@@ -262,6 +273,27 @@ function setupAutocomplete(inputEl, listEl, { onSelect } = {}) {
     syncClearBtn();
     showInlineStatus('');
     render(inputEl.value);
+  });
+
+  inputEl.addEventListener('keydown', (e) => {
+    if (listEl.hidden) return;
+    const items = [...listEl.querySelectorAll('.suggestion-item')];
+    const current = items.findIndex((el) => el.getAttribute('aria-selected') === 'true');
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      const next = current < 0 ? (step > 0 ? 0 : items.length - 1) : (current + step + items.length) % items.length;
+      items.forEach((el, i) => el.setAttribute('aria-selected', String(i === next)));
+      items[next].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter' && current >= 0) {
+      e.preventDefault();
+      items[current].click();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      listEl.hidden = true;
+    } else if (e.key === 'Tab') {
+      listEl.hidden = true;
+    }
   });
 
   const selectItem = (e) => {
@@ -383,7 +415,7 @@ function renderTravelerProfileUI() {
   inlineGroupChips.innerHTML = travelerProfile.groups
     .map((g) => {
       const isActive = g.id === travelerProfile.activeGroupId;
-      return `<button type="button" class="group-chip ${isActive ? 'active' : ''}" data-inline-group="${g.id}">${g.name}</button>`;
+      return `<button type="button" class="group-chip ${isActive ? 'active' : ''}" data-inline-group="${esc(g.id)}">${esc(g.name)}</button>`;
     })
     .join('');
 
@@ -391,17 +423,17 @@ function renderTravelerProfileUI() {
     .map((g) => {
       const isActive = g.id === travelerProfile.activeGroupId;
       const kids = g.childrenAges?.length
-        ? ` · ${g.childrenAges.length} bamb. (${g.childrenAges.map((a) => `${a}a`).join(', ')})`
+        ? ` · ${g.childrenAges.length} bamb. (${esc(g.childrenAges.map((a) => `${a}a`).join(', '))})`
         : '';
       return `
       <div class="saved-group-row ${isActive ? 'active' : ''}">
         <div>
-          <strong>${g.name}</strong>
-          <div class="micro-muted">${g.adults} adult${g.adults > 1 ? 'i' : 'o'}${kids}</div>
+          <strong>${esc(g.name)}</strong>
+          <div class="micro-muted">${esc(g.adults)} adult${g.adults > 1 ? 'i' : 'o'}${kids}</div>
         </div>
         <div style="display:flex;gap:6px;align-items:center;">
-          <button type="button" class="btn-outline-sm" data-activate-group="${g.id}">${isActive ? 'Attivo' : 'Usa'}</button>
-          ${travelerProfile.groups.length > 1 ? `<button type="button" class="multi-remove-btn" data-delete-group="${g.id}" aria-label="Elimina gruppo">✕</button>` : ''}
+          <button type="button" class="btn-outline-sm" data-activate-group="${esc(g.id)}">${isActive ? 'Attivo' : 'Usa'}</button>
+          ${travelerProfile.groups.length > 1 ? `<button type="button" class="multi-remove-btn" data-delete-group="${esc(g.id)}" aria-label="Elimina gruppo">✕</button>` : ''}
         </div>
       </div>`;
     })
@@ -476,6 +508,14 @@ function initDates() {
   returnDateInput.value = formatDateISO(ret);
 }
 
+// Il ritorno non può precedere l'andata (es. scelta solo la nuova data di andata)
+function ensureReturnAfterDeparture() {
+  const dep = departureDateInput.value;
+  if (dep && (!returnDateInput.value || returnDateInput.value < dep)) {
+    returnDateInput.value = addDaysIso(dep, 3);
+  }
+}
+
 const calController = createItalianCalendarController({
   panelEl: inlineCalendarPanel,
   gridEl: calGrid,
@@ -505,6 +545,7 @@ function openSingleTripCalendar({ forceOpen = false } = {}) {
     onChange({ startIso, endIso, flexDays }) {
       if (startIso) departureDateInput.value = startIso;
       if (isRoundTrip && endIso) returnDateInput.value = endIso;
+      ensureReturnAfterDeparture();
       flexDaysInput.value = String(flexDays);
       showInlineStatus('');
       updateFormLabels();
@@ -512,6 +553,7 @@ function openSingleTripCalendar({ forceOpen = false } = {}) {
     onConfirm({ startIso, endIso, flexDays }) {
       if (startIso) departureDateInput.value = startIso;
       if (isRoundTrip && endIso) returnDateInput.value = endIso;
+      ensureReturnAfterDeparture();
       flexDaysInput.value = String(flexDays);
       openCalendarBtn.setAttribute('aria-expanded', 'false');
       updateFormLabels();
@@ -726,13 +768,13 @@ function renderLegTimeline(leg) {
   const stopsText =
     leg.stops === 0
       ? 'Diretto'
-      : `${leg.stops} scalo${leg.stops > 1 ? 'i' : ''}${leg.layovers?.length ? ` (${leg.layovers.join(', ')})` : ''}`;
+      : `${leg.stops} ${leg.stops > 1 ? 'scali' : 'scalo'}${leg.layovers?.length ? ` (${esc(leg.layovers.join(', '))})` : ''}`;
 
   return `
     <div class="leg-row">
       <div class="leg-endpoint">
-        <span class="leg-time">${leg.departureTime}</span>
-        <span class="leg-iata">${leg.origin}</span>
+        <span class="leg-time">${esc(leg.departureTime)}</span>
+        <span class="leg-iata">${esc(leg.origin)}</span>
       </div>
       <div class="leg-track">
         <span class="leg-duration">${formatMinutes(leg.durationMinutes)}</span>
@@ -740,10 +782,15 @@ function renderLegTimeline(leg) {
         <span class="leg-stops ${leg.stops > 0 ? 'has-stops' : ''}">${stopsText}</span>
       </div>
       <div class="leg-endpoint end">
-        <span class="leg-time">${leg.arrivalTime}${leg.nextDay ? ' ⁺¹' : ''}</span>
-        <span class="leg-iata">${leg.destination}</span>
+        <span class="leg-time">${esc(leg.arrivalTime)}${leg.nextDay ? ' ⁺¹' : ''}</span>
+        <span class="leg-iata">${esc(leg.destination)}</span>
       </div>
     </div>`;
+}
+
+function buildBookingUrl({ origin, destination, departureDate, returnDate }) {
+  const query = `Flights to ${destination} from ${origin} on ${departureDate} ${returnDate ? `through ${returnDate}` : 'oneway'}`;
+  return `https://www.google.com/travel/flights?q=${encodeURIComponent(query)}&curr=EUR&hl=it`;
 }
 
 function applySortAndRender() {
@@ -766,16 +813,17 @@ function applySortAndRender() {
     return;
   }
 
+  const bookingUrl = state.bookingUrl;
   flightsList.innerHTML = list
     .map(
       (f) => `
     <article class="flight-card">
       <div class="flight-head">
         <div class="airline-info">
-          <span class="airline-code">${f.airlineCode}</span>
+          <span class="airline-code">${esc(f.airlineCode)}</span>
           <div>
-            <div class="airline-title">${f.airlineName}</div>
-            <div class="airline-sub">${f.flightNumber} · ${f.cabinLabel || CABIN_LABELS[state.cabin] || 'Economy'}</div>
+            <div class="airline-title">${esc(f.airlineName)}</div>
+            <div class="airline-sub">${esc(f.flightNumber)} · ${esc(CABIN_LABELS[f.cabinLabel] || f.cabinLabel || 'Economy')}</div>
           </div>
         </div>
         <div class="flight-price">€ ${Math.round(f.price)}</div>
@@ -784,6 +832,7 @@ function applySortAndRender() {
         ${renderLegTimeline(f.outbound)}
         ${f.inbound ? renderLegTimeline(f.inbound) : ''}
       </div>
+      <a class="flight-book-link" href="${esc(bookingUrl)}" target="_blank" rel="noopener noreferrer">Cerca su Google Flights<span aria-hidden="true"> ↗</span></a>
     </article>`
     )
     .join('');
@@ -820,6 +869,11 @@ async function handleFlightSearch(e) {
       return;
     }
 
+    if (legs.some((l, i) => i > 0 && l.departureDate < legs[i - 1].departureDate)) {
+      showInlineStatus('Le date delle tappe devono essere in ordine cronologico.');
+      return;
+    }
+
     searchSubmitBtn.disabled = true;
     resultsSection.hidden = true;
     showInlineStatus('Ricerca tariffe per tutte le tratte in corso...', true);
@@ -841,13 +895,13 @@ async function handleFlightSearch(e) {
             getSupabaseStatus()
           );
           const minPrice = res.items.length ? Math.min(...res.items.map((f) => f.price)) : null;
-          return { idx, leg, minPrice, items: res.items };
+          return { idx, leg, minPrice, items: res.items, failed: res.failed };
         })
       );
 
       const hasAnyFlights = legResults.some((r) => r.items.length > 0);
       if (!hasAnyFlights) {
-        showInlineStatus('Nessuna disponibilità trovata per le tratte selezionate.');
+        showInlineStatus(legResults.some((r) => r.failed) ? SEARCH_FAILED_MSG : 'Nessuna disponibilità trovata per le tratte selezionate.');
         return;
       }
 
@@ -860,12 +914,13 @@ async function handleFlightSearch(e) {
       const activateLeg = (idx) => {
         const chosen = legResults[idx] || legResults[0];
         state.allFlights = chosen.items;
+        state.bookingUrl = buildBookingUrl(chosen.leg);
         flexResultsBar.querySelectorAll('.flex-card').forEach((b) => {
           b.classList.toggle('active', Number(b.dataset.legIdx) === chosen.idx);
         });
         if (!chosen.items.length) {
           resultsCountText.textContent = '0 voli';
-          flightsList.innerHTML = '';
+          flightsList.innerHTML = `<div class="inline-status">${chosen.failed ? SEARCH_FAILED_MSG : 'Nessun volo disponibile per questa tappa.'}</div>`;
           return;
         }
         applySortAndRender();
@@ -923,7 +978,9 @@ async function handleFlightSearch(e) {
   showInlineStatus('Ricerca voli in corso...', true);
 
   try {
-    const offsets = flexDays > 0 ? [-flexDays, 0, flexDays] : [0];
+    const todayIso = formatDateISO(new Date());
+    const offsets = (flexDays > 0 ? [-flexDays, 0, flexDays] : [0])
+      .filter((delta) => delta === 0 || addDaysIso(departureDate, delta) >= todayIso);
     const resultsPerOffset = await Promise.all(
       offsets.map(async (delta) => {
         const dep = delta === 0 ? departureDate : addDaysIso(departureDate, delta);
@@ -942,14 +999,14 @@ async function handleFlightSearch(e) {
           getSupabaseStatus()
         );
         const minPrice = res.items.length ? Math.min(...res.items.map((f) => f.price)) : null;
-        return { delta, dep, ret, minPrice, items: res.items };
+        return { delta, dep, ret, minPrice, items: res.items, failed: res.failed };
       })
     );
 
     const anyFound = resultsPerOffset.some((r) => r.items.length > 0);
     if (!anyFound) {
       // Zero-noise rule: non esporre contenitori vuoti o finti risultati
-      showInlineStatus('Nessun volo disponibile per queste date.');
+      showInlineStatus(resultsPerOffset.some((r) => r.failed) ? SEARCH_FAILED_MSG : 'Nessun volo disponibile per queste date.');
       return;
     }
 
@@ -963,6 +1020,7 @@ async function handleFlightSearch(e) {
       if (entry.ret) returnDateInput.value = entry.ret;
       updateFormLabels();
       state.allFlights = entry.items;
+      state.bookingUrl = buildBookingUrl({ origin, destination, departureDate: entry.dep, returnDate: entry.ret });
       collapseFormWithSummary(
         `${origin} → ${destination}`,
         `${formatHumanDate(entry.dep)}${entry.ret ? ` → ${formatHumanDate(entry.ret)}` : ''} · ${paxSummary}`
@@ -1272,7 +1330,7 @@ signOutBtn.addEventListener('click', async () => {
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
-      .register('./sw.js?v=20270102t')
+      .register('./sw.js?v=20270102u')
       .then((reg) => reg.update().catch(() => {}))
       .catch(() => {});
   });

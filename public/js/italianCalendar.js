@@ -99,7 +99,8 @@ export function createItalianCalendarController({
     const firstOfMonth = new Date(Date.UTC(viewYear, viewMonth, 1));
     const daysInMonth = new Date(Date.UTC(viewYear, viewMonth + 1, 0)).getUTCDate();
     const startWeekday = (firstOfMonth.getUTCDay() + 6) % 7; // Mon=0 .. Sun=6
-    const todayIso = toIsoDateUTC(new Date());
+    const now = new Date();
+    const todayIso = toIsoDateUTC(new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())));
 
     const cells = [];
     for (let i = 0; i < startWeekday; i++) {

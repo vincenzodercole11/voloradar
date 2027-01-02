@@ -255,8 +255,10 @@ async function callRouteStackProxy(supabaseStatus, action, params) {
     });
     if (!res.ok) return { items: null, reason: `HTTP ${res.status}` };
     const data = await res.json();
-    if (data?.ok && Array.isArray(data.items) && data.items.length > 0) {
-      return { items: data.items, reason: null };
+    if (data?.ok && Array.isArray(data.items)) {
+      return data.items.length > 0
+        ? { items: data.items, reason: null }
+        : { items: null, empty: true, reason: 'Nessun risultato disponibile' };
     }
     return { items: null, reason: data?.error || data?.reason || 'Nessun risultato disponibile' };
   } catch (err) {
@@ -267,9 +269,11 @@ async function callRouteStackProxy(supabaseStatus, action, params) {
 }
 
 export async function searchFlightsWithFallback(params, supabaseStatus) {
-  const { items, reason } = await callRouteStackProxy(supabaseStatus, 'flights', params);
-  if (items) return { items, isLive: true, reason: null };
-  return { items: [], isLive: false, reason };
+  const { items, empty, reason } = await callRouteStackProxy(supabaseStatus, 'flights', params);
+  if (items) return { items, isLive: true, failed: false, reason: null };
+  // failed distingue un errore del servizio da una ricerca riuscita senza voli
+  if (!empty) console.warn('Ricerca voli non riuscita:', reason);
+  return { items: [], isLive: false, failed: !empty, reason };
 }
 
 export async function searchHotelsWithFallback(params, supabaseStatus) {
