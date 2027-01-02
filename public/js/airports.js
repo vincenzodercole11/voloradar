@@ -1,4 +1,83 @@
-import { WORLD_AIRPORTS_RAW } from './worldAirportsData.js?v=20270102t';
+import { WORLD_AIRPORTS_RAW } from './worldAirportsData.js?v=20270102u';
+
+const CITY_COORD_DEFAULTS = {
+  ROM: { isoCountry: 'IT', continent: 'EU', lat: 41.9, lon: 12.5, enCity: 'Rome' },
+  MIL: { isoCountry: 'IT', continent: 'EU', lat: 45.46, lon: 9.19, enCity: 'Milan' },
+  LON: { isoCountry: 'GB', continent: 'EU', lat: 51.51, lon: -0.13, enCity: 'London' },
+  PAR: { isoCountry: 'FR', continent: 'EU', lat: 48.86, lon: 2.35, enCity: 'Paris' },
+  NYC: { isoCountry: 'US', continent: 'NA', lat: 40.71, lon: -74.01, enCity: 'New York' },
+  TYO: { isoCountry: 'JP', continent: 'AS', lat: 35.68, lon: 139.65, enCity: 'Tokyo' },
+  STO: { isoCountry: 'SE', continent: 'EU', lat: 59.33, lon: 18.07, enCity: 'Stockholm' },
+  BUE: { isoCountry: 'AR', continent: 'SA', lat: -34.6, lon: -58.38, enCity: 'Buenos Aires' },
+  SAO: { isoCountry: 'BR', continent: 'SA', lat: -23.55, lon: -46.63, enCity: 'Sao Paulo' },
+  RIO: { isoCountry: 'BR', continent: 'SA', lat: -22.91, lon: -43.17, enCity: 'Rio de Janeiro' },
+  CHI: { isoCountry: 'US', continent: 'NA', lat: 41.88, lon: -87.63, enCity: 'Chicago' },
+  WAS: { isoCountry: 'US', continent: 'NA', lat: 38.91, lon: -77.04, enCity: 'Washington' },
+  YTO: { isoCountry: 'CA', continent: 'NA', lat: 43.65, lon: -79.38, enCity: 'Toronto' },
+  YMQ: { isoCountry: 'CA', continent: 'NA', lat: 45.5, lon: -73.57, enCity: 'Montreal' },
+  SEL: { isoCountry: 'KR', continent: 'AS', lat: 37.57, lon: 126.98, enCity: 'Seoul' },
+  OSA: { isoCountry: 'JP', continent: 'AS', lat: 34.69, lon: 135.5, enCity: 'Osaka' },
+  BJS: { isoCountry: 'CN', continent: 'AS', lat: 39.9, lon: 116.41, enCity: 'Beijing' },
+  SHA: { isoCountry: 'CN', continent: 'AS', lat: 31.23, lon: 121.47, enCity: 'Shanghai' }
+};
+
+const IT_TO_EN_CITY = {
+  roma: 'Rome',
+  milano: 'Milan',
+  venezia: 'Venice',
+  napoli: 'Naples',
+  firenze: 'Florence',
+  torino: 'Turin',
+  genova: 'Genoa',
+  londra: 'London',
+  parigi: 'Paris',
+  nizza: 'Nice',
+  lione: 'Lyon',
+  marsiglia: 'Marseille',
+  barcellona: 'Barcelona',
+  siviglia: 'Seville',
+  palma: 'Palma de Mallorca',
+  minorca: 'Menorca',
+  lisbona: 'Lisbon',
+  francoforte: 'Frankfurt',
+  'monaco di baviera': 'Munich',
+  berlino: 'Berlin',
+  amburgo: 'Hamburg',
+  stoccarda: 'Stuttgart',
+  colonia: 'Cologne',
+  bruxelles: 'Brussels',
+  zurigo: 'Zurich',
+  ginevra: 'Geneva',
+  basilea: 'Basel',
+  vienna: 'Vienna',
+  praga: 'Prague',
+  varsavia: 'Warsaw',
+  cracovia: 'Krakow',
+  atene: 'Athens',
+  rodi: 'Rhodes',
+  corfu: 'Corfu',
+  zante: 'Zakynthos',
+  creta: 'Heraklion',
+  cefalonia: 'Kefalonia',
+  dublino: 'Dublin',
+  edimburgo: 'Edinburgh',
+  copenaghen: 'Copenhagen',
+  stoccolma: 'Stockholm',
+  spalato: 'Split',
+  bucarest: 'Bucharest',
+  pechino: 'Beijing',
+  seul: 'Seoul',
+  'nuova delhi': 'New Delhi',
+  'il cairo': 'Cairo',
+  'citta del capo': 'Cape Town',
+  'citta del messico': 'Mexico City',
+  "l'avana": 'Havana',
+  'san paolo': 'Sao Paulo',
+  'santiago del cile': 'Santiago',
+  'isola di pasqua': 'Easter Island',
+  'isola di sal': 'Sal',
+  giacarta: 'Jakarta'
+};
 
 const CURATED_AIRPORTS = [
   // Città multi-aeroporto (qualsiasi scalo della città)
@@ -135,7 +214,7 @@ const CURATED_AIRPORTS = [
   { iata: 'OTP', city: 'Bucarest', name: 'Henri Coandă - Otopeni', country: 'Romania' },
   { iata: 'SOF', city: 'Sofia', name: 'Sofia Airport', country: 'Bulgaria' },
 
-  // Polinesia, Oceano Indiano, Caraibi, Asia, Africa & Americhe (mete esotiche e hub mondiali)
+  // Polinesia, Oceano Indiano, Caraibi, Asia, Africa & Americhe
   { iata: 'BOB', city: 'Bora Bora', name: 'Motu Mute Airport', country: 'Polinesia Francese', kw: 'Tahiti Oceania' },
   { iata: 'PPT', city: 'Tahiti / Papeete', name: "Fa'a'ā Intl", country: 'Polinesia Francese', kw: 'Oceania' },
   { iata: 'MOZ', city: 'Moorea', name: 'Temae Airport', country: 'Polinesia Francese', kw: 'Tahiti' },
@@ -233,7 +312,29 @@ function stripAccents(str) {
     .toLowerCase();
 }
 
+const airportByIata = new Map();
+
 function buildFullCatalog() {
+  const rawByIata = new Map();
+  const lines = WORLD_AIRPORTS_RAW.trim().split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line) continue;
+    const [iata, city, name, country, isoCountry, continent, lat, lon, kw] = line.split('|');
+    if (!iata) continue;
+    rawByIata.set(iata, {
+      iata,
+      city: city || name || iata,
+      name: name || city || iata,
+      country: country || '',
+      isoCountry: isoCountry || '',
+      continent: continent || '',
+      lat: Number(lat) || 0,
+      lon: Number(lon) || 0,
+      kw: kw || ''
+    });
+  }
+
   const seen = new Set();
   const all = [];
 
@@ -242,36 +343,67 @@ function buildFullCatalog() {
     if (seen.has(key)) continue;
     seen.add(key);
     if (!item.isCity) seen.add(`${item.iata}:apt`);
-    all.push({
+
+    const geo = rawByIata.get(item.iata) || CITY_COORD_DEFAULTS[item.iata] || {};
+    const merged = {
       ...item,
+      isoCountry: geo.isoCountry || '',
+      continent: geo.continent || '',
+      lat: Number(geo.lat) || 0,
+      lon: Number(geo.lon) || 0,
+      enCity: geo.enCity || '',
       _cityNorm: stripAccents(item.city),
       _nameNorm: stripAccents(item.name),
-      _search: stripAccents(`${item.iata} ${item.city} ${item.name} ${item.country} ${item.kw || ''}`)
-    });
+      _search: stripAccents(`${item.iata} ${item.city} ${item.name} ${item.country} ${item.kw || ''} ${geo.kw || ''}`)
+    };
+    all.push(merged);
+    if (!airportByIata.has(item.iata)) airportByIata.set(item.iata, merged);
   }
 
-  const lines = WORLD_AIRPORTS_RAW.trim().split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (!line) continue;
-    const [iata, city, name, country, kw] = line.split('|');
-    if (!iata || seen.has(`${iata}:apt`)) continue;
-    seen.add(`${iata}:apt`);
-    all.push({
-      iata,
-      city: city || name || iata,
-      name: name || city || iata,
-      country: country || '',
-      _cityNorm: stripAccents(city),
-      _nameNorm: stripAccents(name),
-      _search: stripAccents(`${iata} ${city} ${name} ${country} ${kw || ''}`)
-    });
+  for (const geo of rawByIata.values()) {
+    if (seen.has(`${geo.iata}:apt`)) continue;
+    seen.add(`${geo.iata}:apt`);
+    const entry = {
+      ...geo,
+      _cityNorm: stripAccents(geo.city),
+      _nameNorm: stripAccents(geo.name),
+      _search: stripAccents(`${geo.iata} ${geo.city} ${geo.name} ${geo.country} ${geo.kw}`)
+    };
+    all.push(entry);
+    if (!airportByIata.has(geo.iata)) airportByIata.set(geo.iata, entry);
   }
 
   return all;
 }
 
 export const AIRPORTS = buildFullCatalog();
+
+export function getAirportByIata(code) {
+  return airportByIata.get((code || '').toUpperCase()) || null;
+}
+
+const enRegionNames = (() => {
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'region' });
+  } catch {
+    return null;
+  }
+})();
+
+export function resolveRouteStackDestinationQuery(code, fallbackLabel = '') {
+  const apt = getAirportByIata(code);
+  const rawCity = (apt?.city || fallbackLabel || code || '')
+    .replace(/\s*\([A-Z]{3}\)\s*/g, '')
+    .split('/')[0]
+    .replace(/\s*\([^)]*\)\s*/g, '')
+    .trim();
+  const norm = stripAccents(rawCity);
+  const enCity = apt?.enCity || IT_TO_EN_CITY[norm] || rawCity;
+  const enCountry = apt?.isoCountry && enRegionNames ? enRegionNames.of(apt.isoCountry) : '';
+  return enCountry && !enCity.toLowerCase().includes(enCountry.toLowerCase())
+    ? `${enCity}, ${enCountry}`
+    : enCity;
+}
 
 export function findAirports(query) {
   const raw = (query || '').trim();

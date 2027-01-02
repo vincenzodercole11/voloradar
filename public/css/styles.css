@@ -1451,3 +1451,347 @@ select:focus-visible {
   border-color: var(--primary);
   background: var(--primary-soft);
 }
+
+/* ==================== OURTRIP UNIFIED COMPOSER & RESULTS ==================== */
+.topbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.trip-summary-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-hover);
+  font-size: 0.82rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.transport-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.transport-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.transport-item {
+  position: relative;
+  display: flex;
+  cursor: pointer;
+}
+
+.transport-item input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.transport-item span {
+  flex: 1;
+  min-height: 38px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+  transition: all 0.15s;
+}
+
+.transport-item input:checked + span {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-hover);
+}
+
+.trip-segmented.two-cols {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* Add-ons (Hotel & Attività inline) */
+.addons-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.addons-toggles {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.addons-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-soft);
+  margin-right: 2px;
+}
+
+.addon-chip {
+  position: relative;
+  display: inline-flex;
+  cursor: pointer;
+}
+
+.addon-chip input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.addon-chip span {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.81rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.15s;
+}
+
+.addon-chip input:checked + span {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #fff;
+}
+
+.interest-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.interest-chip,
+.res-interest-chip {
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.interest-chip.active,
+.res-interest-chip.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-hover);
+}
+
+/* Unified Results Switcher & Cards */
+.results-cat-tabs {
+  display: flex;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 4px;
+  gap: 4px;
+  box-shadow: var(--shadow-card);
+}
+
+.res-cat-tab {
+  flex: 1;
+  min-height: 38px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.83rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.res-cat-tab.active {
+  background: var(--primary);
+  color: #fff;
+}
+
+.results-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cards-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hotel-sort-pill {
+  border: none;
+  background: transparent;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.hotel-sort-pill.active {
+  background: var(--primary);
+  color: #fff;
+}
+
+.card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tag-badge {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.tag-badge.green {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.btn-pick {
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--primary);
+  background: var(--surface);
+  color: var(--primary);
+  font-size: 0.8rem;
+  font-weight: 800;
+  white-space: nowrap;
+  transition: all 0.15s;
+}
+
+.btn-pick:hover {
+  background: var(--primary-soft);
+}
+
+.btn-pick.picked {
+  background: var(--primary);
+  color: #fff;
+}
+
+.ext-link-inline {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--primary);
+  text-decoration: none;
+}
+
+/* Trip Summary Sheet */
+.trip-save-row,
+.saved-trips-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.trip-save-row input,
+.saved-trips-row select {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  font-size: 1rem;
+  background: var(--surface);
+}
+
+.trip-items-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.trip-slot-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+.trip-slot-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.trip-slot-info strong {
+  font-size: 0.88rem;
+}
+
+.trip-slot-info span {
+  font-size: 0.76rem;
+  color: var(--text-soft);
+}
+
+.trip-slot-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.trip-total-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.trip-total-val {
+  font-size: 1.25rem;
+  font-weight: 800;
+}

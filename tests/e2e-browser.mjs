@@ -283,22 +283,26 @@ export async function runBrowserE2ETests() {
     assert.deepEqual(cdp.consoleErrors, [], `Console errors on boot: ${cdp.consoleErrors.join('; ')}`);
 
     const initialUI = await cdp.evaluate(`({
+      brandText: document.querySelector('.brand-text')?.textContent?.trim(),
       btnText: document.getElementById('openAuthModalBtn')?.textContent?.trim(),
       isLogged: document.getElementById('openAuthModalBtn')?.classList?.contains('is-logged'),
       defaultOriginWrapped: document.getElementById('defaultOriginInput')?.parentElement?.classList?.contains('autocomplete-input-wrap'),
       originClearBtn: Boolean(document.getElementById('originInput')?.parentElement?.querySelector('.autocomplete-clear-btn')),
       resultsHidden: document.getElementById('resultsSection')?.hidden,
+      initialCta: document.getElementById('searchSubmitBtn')?.textContent?.trim(),
       noOverflow: document.documentElement.scrollWidth <= window.innerWidth
     })`);
 
+    assert.equal(initialUI.brandText, 'OurTrip', 'Site brand must be OurTrip');
     assert.equal(initialUI.btnText, 'Accedi', 'Initial auth button must say Accedi');
     assert.equal(initialUI.isLogged, false, 'Initial auth button must not have is-logged class');
     assert.equal(initialUI.defaultOriginWrapped, true, 'defaultOriginInput must be wrapped without NotFoundError');
     assert.equal(initialUI.originClearBtn, true, 'originInput must have clear button');
     assert.equal(initialUI.resultsHidden, true, 'Results section must be completely hidden before search');
+    assert.equal(initialUI.initialCta, 'Trova volo, hotel e attività');
     assert.equal(initialUI.noOverflow, true, 'Mobile 360px viewport must have zero horizontal overflow');
 
-    // 2. Progressive evolution: picking Bora Bora (BOB) automatically reveals the Italian calendar, and trip modes evolve CTA
+    // 2. Progressive evolution: picking Bora Bora (BOB), switching transport modes, hotel/activity toggles, and multi-tratta
     const progressiveState = await cdp.evaluate(`(() => {
       const destInput = document.getElementById('destinationInput');
       destInput.focus();
@@ -310,13 +314,18 @@ export async function runBrowserE2ETests() {
       const pickedLabel = destInput.value;
       const calOpenedOnDest = !document.getElementById('inlineCalendarPanel').hidden;
 
-      // Switch to oneway
-      const onewayRadio = document.querySelector('input[name="tripType"][value="oneway"]');
-      onewayRadio.checked = true;
-      onewayRadio.dispatchEvent(new Event('change', { bubbles: true }));
-      const onewayCta = document.getElementById('searchSubmitBtn').textContent.trim();
+      // Switch transport to "none" (Solo posto) -> originFieldBox must hide automatically
+      const stayOnlyRadio = document.querySelector('input[name="transportMode"][value="none"]');
+      stayOnlyRadio.checked = true;
+      stayOnlyRadio.dispatchEvent(new Event('change', { bubbles: true }));
+      const originHiddenOnStayOnly = document.getElementById('originFieldBox').hidden;
+      const stayOnlyCta = document.getElementById('searchSubmitBtn').textContent.trim();
 
-      // Switch to multicity and add a 3rd leg
+      // Switch back to flight -> multicity and add a 3rd leg
+      const flightRadio = document.querySelector('input[name="transportMode"][value="flight"]');
+      flightRadio.checked = true;
+      flightRadio.dispatchEvent(new Event('change', { bubbles: true }));
+
       const multiRadio = document.querySelector('input[name="tripType"][value="multicity"]');
       multiRadio.checked = true;
       multiRadio.dispatchEvent(new Event('change', { bubbles: true }));
@@ -324,14 +333,15 @@ export async function runBrowserE2ETests() {
       const multiCount = document.querySelectorAll('#multiCityLegsList .multi-leg-row').length;
       const multiCta = document.getElementById('searchSubmitBtn').textContent.trim();
 
-      return { pickedIata, pickedLabel, calOpenedOnDest, onewayCta, multiCount, multiCta };
+      return { pickedIata, pickedLabel, calOpenedOnDest, originHiddenOnStayOnly, stayOnlyCta, multiCount, multiCta };
     })()`);
     assert.equal(progressiveState.pickedIata, 'BOB', 'Typing "bora bora" must select BOB');
     assert.equal(progressiveState.pickedLabel, 'Bora Bora (BOB)');
     assert.equal(progressiveState.calOpenedOnDest, true, 'Selecting destination should evolve form to open Italian calendar');
-    assert.equal(progressiveState.onewayCta, 'Cerca voli solo andata');
+    assert.equal(progressiveState.originHiddenOnStayOnly, true, 'Choosing Solo posto must hide origin field');
+    assert.equal(progressiveState.stayOnlyCta, 'Trova hotel e attività');
     assert.equal(progressiveState.multiCount, 3, 'Clicking + Aggiungi tappa should render 3 legs');
-    assert.equal(progressiveState.multiCta, 'Cerca 3 tratte');
+    assert.equal(progressiveState.multiCta, 'Trova 3 tratte, hotel e attività');
     assert.deepEqual(cdp.exceptions, [], 'Progressive form interactions should throw zero exceptions');
 
     // 3. Login flow (standard): button MUST change from "Accedi" to "jova6971" (+ .is-logged) and modal must close

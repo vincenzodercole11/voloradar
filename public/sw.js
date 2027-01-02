@@ -1,4 +1,4 @@
-const CACHE_NAME = 'voloradar-pwa-v4';
+const CACHE_NAME = 'ourtrip-pwa-v5';
 const APP_SHELL = [
   '/voloradar/',
   '/voloradar/index.html'

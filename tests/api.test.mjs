@@ -1,13 +1,20 @@
 import assert from 'node:assert/strict';
-import { AIRPORTS, findAirports, extractIata } from '../public/js/airports.js';
+import {
+  AIRPORTS,
+  findAirports,
+  extractIata,
+  getAirportByIata,
+  resolveRouteStackDestinationQuery
+} from '../public/js/airports.js';
 import {
   searchFlightsLocal,
   searchHotelsLocal,
-  searchActivitiesLocal
+  searchActivitiesLocal,
+  searchGroundTransport
 } from '../public/js/travelEngine.js';
 
 async function runTests() {
-  // 1. Worldwide airport catalog (4000+ IATA airports), Bora Bora, accent-insensitive search & IATA extraction
+  // 1. Worldwide airport catalog (4000+ IATA airports), Bora Bora, accent-insensitive search & RouteStack hotel query
   assert.ok(AIRPORTS.length >= 4000, `Expected 4000+ worldwide airports, got ${AIRPORTS.length}`);
   const romeMatches = findAirports('Roma');
   assert.ok(romeMatches.some((a) => a.iata === 'FCO'), 'Should find FCO for Roma');
@@ -20,6 +27,30 @@ async function runTests() {
   assert.equal(extractIata('Roma (FCO)', ''), 'FCO');
   assert.equal(extractIata('Bora Bora (BOB)', ''), 'BOB');
   assert.equal(extractIata('Londra', 'LHR'), 'LHR');
+  assert.equal(resolveRouteStackDestinationQuery('PAR'), 'Paris, France');
+  assert.equal(resolveRouteStackDestinationQuery('BOB'), 'Bora Bora, French Polynesia');
+
+  // 1b. Overland Train & Car transport feasibility vs ocean/island destinations
+  const bariToRomeTrain = searchGroundTransport({
+    mode: 'train',
+    originAirport: getAirportByIata('BRI'),
+    destAirport: getAirportByIata('ROM'),
+    returnDate: '2027-03-14',
+    passengers: 2
+  });
+  assert.equal(bariToRomeTrain.feasible, true, 'Bari -> Roma by train must be feasible');
+  assert.ok(bariToRomeTrain.items.length >= 2);
+
+  const romeToBoraTrain = searchGroundTransport({
+    mode: 'train',
+    originAirport: getAirportByIata('ROM'),
+    destAirport: getAirportByIata('BOB'),
+    passengers: 2
+  });
+  assert.equal(romeToBoraTrain.feasible, false, 'Roma -> Bora Bora by train must be rejected cleanly');
+
+  const boraActs = searchActivitiesLocal({ cityCode: 'BOB', cityName: 'Bora Bora', isoCountry: 'PF' });
+  assert.ok(boraActs.some((a) => a.category === 'Mare & Natura'), 'Island destinations must return lagoon/sea activities');
 
   // 2. Client-side Flight search (round-trip + children)
   const flights = searchFlightsLocal({
