@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "type": "module",
   "private": true,
+  "license": "MIT",
   "description": "OurTrip: viaggi di gruppo con date flessibili e costi sotto controllo",
   "scripts": {
     "dev": "npx wrangler pages dev public --port 8788",
