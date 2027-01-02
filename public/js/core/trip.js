@@ -11,7 +11,7 @@ export const DEFAULT_GROUPS = [
 export const NO_FILTERS = { stops: null, hours: null, nightOut: null, nightBack: null };
 
 export const STALE_MS = 24 * 60 * 60 * 1000;
-const MAX_HISTORY = 60;
+const MAX_HISTORY = 180;
 
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
@@ -424,7 +424,10 @@ export function totalHistory(trip) {
   const days = [...new Set(lines.flat().map((p) => p.day).filter(Boolean))].sort();
   return days.flatMap((day) => {
     const prices = lines.map((l) => l.findLast((p) => p.day <= day)?.price);
-    return prices.includes(undefined) ? [] : [{ day, total: prices.reduce((n, p) => n + p, 0) + c.transfers + c.extras }];
+    if (prices.includes(undefined)) return [];
+    const [flight, ...hotels] = prices;
+    const hotel = hotels.reduce((n, p) => n + p, 0);
+    return [{ day, flight, hotel, total: flight + hotel + c.transfers + c.extras }];
   });
 }
 

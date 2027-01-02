@@ -8,6 +8,7 @@ import {
 import { addDaysIso, getItalianRedDayInfo } from '../italianCalendar.js';
 import { placeFrom } from '../airports.js';
 import { isAbroad, todosOf } from '../checklist.js';
+import { priceChart, sparkline } from './chart.js';
 
 const icon = (d) => html`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 export const ICONS = {
@@ -61,7 +62,7 @@ function tripRow(trip) {
       <span class="trip-name">${tripName(trip)}</span>
       <span class="trip-cost">${c.total ? euro(c.total) : '—'}</span>
       <span class="muted">${dateRange(trip.dep, trip.ret)} · ${trip.group.name}</span>
-      <span class="muted trip-delta">${t ? trendText(t.delta) : c.total && !c.complete ? 'parziale' : trip.watch ? 'seguito' : ''}</span>
+      <span class="muted trip-delta">${sparkline(totalHistory(trip))}${t ? trendText(t.delta) : c.total && !c.complete ? 'parziale' : trip.watch ? 'seguito' : ''}</span>
     </a>
   </li>`;
 }
@@ -118,7 +119,7 @@ export function tripView({ trip, user, quotes, push, versions = 1, weather = () 
       <div class="detail">
         ${!trip.flex && !past && !trip.flight?.booked ? html`<button type="button" class="link" data-do="flex" data-key="flex">Confronta i prezzi partendo qualche giorno prima o dopo</button>` : ''}
         ${datesStrip(trip, quotes)}
-        ${totalChart(trip)}
+        ${totalChart(trip, past)}
         ${trip.route ? itinerary(trip, quotes, past, weather) : html`<section>
           <h2 class="label">Prenotazioni</h2>
           ${climate(weather(0))}
@@ -204,22 +205,12 @@ function budgetLine(trip, c) {
 }
 
 // Il totale nel tempo: aiuta a capire se conviene prenotare o aspettare
-function totalChart(trip) {
+function totalChart(trip, past) {
   const h = totalHistory(trip);
-  const totals = h.map((p) => p.total);
-  const [min, max] = [Math.min(...totals), Math.max(...totals)];
-  if (h.length < 2 || min === max) return '';
-  const span = daysBetween(h[0].day, h.at(-1).day) || 1;
-  const points = h.map((p) => `${((daysBetween(h[0].day, p.day) / span) * 100).toFixed(1)},${(36 - ((p.total - min) / (max - min)) * 32).toFixed(1)}`).join(' ');
-  const last = totals.at(-1);
-  const low = h.find((p) => p.total === min);
+  if (!h.length || (h.length < 2 && past)) return '';
   return html`<section>
-    <h2 class="label">Andamento del totale</h2>
-    <figure class="history">
-      <svg viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label="Totale dal ${dayMonth(h[0].day)}: da ${euro(totals[0])} a ${euro(last)}"><polyline points="${points}"/></svg>
-      <figcaption class="muted"><span class="history-ends"><span>${dayMonth(h[0].day)} · ${euro(totals[0])}</span><span>${dayMonth(h.at(-1).day)} · ${euro(last)}</span></span>
-        ${last === min ? 'È il prezzo più basso visto finora.' : `Il minimo è stato ${euro(min)} il ${dayMonth(low.day)}: ora costa ${euro(last - min)} in più.`}</figcaption>
-    </figure>
+    <h2 class="label">Andamento del prezzo</h2>
+    ${h.length < 2 ? html`<p class="muted">Il grafico compare dal secondo giorno di controlli.${trip.watch ? '' : ' Salva il viaggio per farlo controllare ogni giorno.'}</p>` : priceChart(h, budgetOf(trip)?.total)}
   </section>`;
 }
 

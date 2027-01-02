@@ -18,6 +18,7 @@ import { createWeather } from './weather.js';
 import { todosOf } from './checklist.js';
 import { tripCalendar } from './calendar.js';
 import { homeView, sharedView, tripView, tripText } from './ui/views.js';
+import { bindCharts } from './ui/chart.js';
 import {
   accountSheet, addItemSheet, budgetSheet, citiesSheet, datesSheet, editItemSheet, groupSheet, legSheet, mergeStops, placeSheet, quoteSheet, routeSheet, shareSheet, todoSheet, compareSheet
 } from './ui/sheets.js';
@@ -418,6 +419,7 @@ const actions = {
   }
 };
 
+bindCharts(root);
 root.addEventListener('click', (e) => {
   const el = e.target.closest('[data-do]');
   if (el) actions[el.dataset.do]?.(el.dataset.arg);

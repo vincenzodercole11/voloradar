@@ -555,7 +555,16 @@ async function runBrowserE2ETests() {
       document.dispatchEvent(new Event('visibilitychange'));
       await wait(() => total() === before - 40, 'nuovo prezzo dal server');
       await tap('[data-do="open-flight"]'); const chart = Boolean($('.history polyline')); await tap('[data-close]');
-      return { text, chart, hotelJob: jobs.hotel };`);
+      const waiting = /dal secondo giorno/.test($('.trip').innerText);
+      for (const k of Object.keys(localStorage)) { let d; try { d = JSON.parse(localStorage[k]); } catch { continue; } if (!d?.trips) continue;
+        for (const t of Object.values(d.trips)) for (const q of [t.flight, t.hotel]) if (q?.item) q.history = [3, 2, 1, 0].map((n) => ({ at: Date.now() - n * 864e5, price: q.item.price + n * 10 }));
+        localStorage[k] = JSON.stringify(d); window.dispatchEvent(new StorageEvent('storage', { key: k })); }
+      await wait(() => $('.plot'), 'grafico del prezzo');
+      const box = $('.plot').getBoundingClientRect(), at = (x) => { $('.plot').dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x, clientY: box.top + 20 })); const r = $('.tip.is-active').getBoundingClientRect(); return { text: $('.tip.is-active').innerText.replace(/\\s+/g, ' '), inside: r.left >= 0 && r.right <= innerWidth }; };
+      const left = at(box.left + 2), right = at(box.right - 2);
+      return { text, chart, hotelJob: jobs.hotel, waiting, left, right, points: $$('.point').length, rows: $$('.price-chart tbody tr').length, now: total(), fits: noOverflow() };`);
+    assert.deepEqual([watched.waiting, watched.points, watched.rows, watched.left.inside, watched.right.inside, watched.fits], [true, 4, 4, true, true, true]);
+    assert.ok(watched.right.text.includes(new Intl.NumberFormat('it-IT', { useGrouping: 'always' }).format(watched.now)), 'l’ultimo punto è il totale di adesso');
     assert.match(watched.text, /controllati ogni giorno/);
     assert.equal(watched.chart, true);
     assert.equal(watched.hotelJob, null, 'hotel prenotato: nulla da controllare');

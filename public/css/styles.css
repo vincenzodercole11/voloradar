@@ -275,3 +275,29 @@ li.option, button.option { cursor: pointer; }
 .todo[aria-checked='true'] > span:last-child { color: var(--muted); text-decoration: line-through; }
 .votes { grid-column: 1 / -1; }
 a.option { color: inherit; text-decoration: none; }
+
+/* Andamento del prezzo */
+.price-chart { margin: 0; }
+.plot { position: relative; height: 180px; margin: 12px 8px 0 64px; touch-action: pan-y; cursor: crosshair; }
+.plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.plot polyline, .spark polyline { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.tick, .limit { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--line); pointer-events: none; }
+.tick span { position: absolute; right: 100%; margin-right: 10px; transform: translateY(-50%); color: var(--muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.limit { border-top: 2px dashed var(--muted); }
+.chart-key { display: flex; align-items: center; gap: 8px; font-size: 0.875rem; }
+.dash { width: 24px; border-top: 2px dashed var(--muted); }
+.point { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px var(--bg); opacity: 0; pointer-events: none; }
+.point.is-last, .point.is-active { opacity: 1; }
+.tip { position: absolute; bottom: calc(100% + 4px); z-index: 2; display: none; min-width: 132px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); font-size: 0.875rem; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.tip.is-active { display: block; }
+.tip-row { display: flex; justify-content: space-between; gap: 16px; color: var(--muted); }
+.chart-days { display: flex; justify-content: space-between; margin: 8px 8px 0 64px; font-size: 0.8125rem; }
+.price-chart figcaption { margin-top: 8px; }
+.price-chart details { margin-top: 8px; }
+.price-chart summary { display: inline-block; cursor: pointer; }
+.price-chart table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
+.price-chart th, .price-chart td { padding: 8px 0; border-bottom: 1px solid var(--line); font-weight: 400; text-align: right; }
+.price-chart th:first-child { text-align: left; }
+.price-chart thead th { color: var(--muted); }
+.spark { width: 52px; height: 16px; margin-right: 10px; overflow: visible; vertical-align: middle; }
+.spark polyline { stroke: var(--muted); stroke-width: 1.5; }

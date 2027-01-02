@@ -12,6 +12,7 @@ import { createGround, estimate } from '../public/js/ground.js';
 import { createTranslator, pieces } from '../public/js/translate.js';
 import { tripCalendar } from '../public/js/calendar.js';
 import { tripText } from '../public/js/ui/views.js';
+import { niceTicks, priceChart } from '../public/js/ui/chart.js';
 import { createWeather, pastPeriod, summarize } from '../public/js/weather.js';
 import { defaultTodos, todosOf } from '../public/js/checklist.js';
 import { googleFlightsUrl } from '../public/js/googleFlights.js';
@@ -82,7 +83,13 @@ const tests = {
     t = T.applyResults(t, 'flight', [flight('AZ 1', 260)], t0 + day);
     t = T.applyResults(t, 'hotel', [{ id: 'a', name: 'A', price: 230 }], t0 + 2 * day);
     t = { ...t, items: [{ id: 'i', title: 'Cena', price: 10, per: 'group', day: 1, time: '20:00' }, { id: 'j', title: 'Museo', price: 0, per: 'group', day: 1, time: '09:30' }] };
-    assert.deepEqual(T.totalHistory(t), [{ day: '2027-01-10', total: 510 }, { day: '2027-01-11', total: 470 }, { day: '2027-01-12', total: 500 }]);
+    assert.deepEqual(T.totalHistory(t), [{ day: '2027-01-10', flight: 300, hotel: 200, total: 510 }, { day: '2027-01-11', flight: 260, hotel: 200, total: 470 }, { day: '2027-01-12', flight: 260, hotel: 230, total: 500 }]);
+    assert.deepEqual(niceTicks(470, 510), [460, 480, 500, 520]);
+    assert.deepEqual(niceTicks(0, 0), [0, 5, 10]);
+    for (const [a, b] of [[500, 500], [1, 2], [999, 1001], [806, 12345]]) { const k = niceTicks(a, b); assert.ok(k[0] <= a && k.at(-1) >= b && k.length >= 2 && k.length <= 6, `${a}-${b}: ${k}`); }
+    const drawn = String(priceChart(T.totalHistory(t), 505));
+    assert.match(drawn, /Il minimo è stato €\u00a0470 \(11 gen\): ora costa €\u00a030 in più/);
+    assert.ok(/Budget/.test(drawn) && !/NaN|undefined/.test(drawn) && !/Budget/.test(String(priceChart(T.totalHistory(t), 5000))));
     assert.equal(T.budgetOf(t), null);
     assert.deepEqual(T.budgetOf({ ...t, budget: 100, budgetPer: 'person' }), { perPerson: true, amount: 100, total: 300 });
     assert.deepEqual(T.budgetOf({ ...t, budget: 100 }), { perPerson: false, amount: 100, total: 100 });
