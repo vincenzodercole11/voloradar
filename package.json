@@ -1,13 +1,15 @@
 {
-  "name": "voloradar",
+  "name": "ourtrip",
   "version": "1.0.0",
   "type": "module",
   "private": true,
-  "description": "Comparatore orari e prezzi voli multi-provider su Cloudflare Pages",
+  "description": "OurTrip: viaggi di gruppo con date flessibili e costi sotto controllo",
   "scripts": {
     "dev": "npx wrangler pages dev public --port 8788",
     "deploy": "npx wrangler pages deploy public",
-    "test": "node tests/api.test.mjs"
+    "test": "npm run test:unit && npm run test:e2e",
+    "test:unit": "node tests/api.test.mjs",
+    "test:e2e": "node tests/e2e-browser.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

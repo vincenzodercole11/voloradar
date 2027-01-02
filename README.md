@@ -1,27 +1,33 @@
-# VoloRadar — Trip Planner Completo (GitHub Pages + Supabase Multi-User)
+# OurTrip
 
-Applicazione web per pianificare viaggi completi: **Voli, Hotel, Attrazioni/Attività e Itinerario giorno per giorno con calcolo del budget**.
-Ospitata gratuitamente su **GitHub Pages** (`https://vincenzodercole11.github.io/voloradar/`) con supporto **multi-utente su Supabase** (Auth + Postgres + Row Level Security).
+App web per organizzare viaggi di gruppo e tenere sotto controllo costi e date.
+Gira su GitHub Pages (`https://vincenzodercole11.github.io/voloradar/`), senza build. Account e ricerca prezzi passano da Supabase.
 
-## Funzionalità
-- **Voli**: ricerca Andata/Ritorno o Solo Andata, adulti + **bambini**, classe, filtri, ordinamento e link diretti precompilati verso **Google Flights, Skyscanner, Kayak, Kiwi.com**.
-- **Hotel**: ricerca per destinazione, date, ospiti (adulti + bambini), camere e link diretti verso **Booking.com, Airbnb, Google Hotels, Expedia**.
-- **Attrazioni & Attività**: selezioni curate per categoria con aggiunta diretta ai singoli giorni dell'itinerario e link verso **GetYourGuide, Viator, Tiqets, Civitatis**.
-- **Il mio Viaggio**: budget totale automatico, programma giorno per giorno, esportazione/stampa PDF.
-- **Multi-User Cloud Sync (Supabase)**: ogni utente può registrarsi/accedere e salvare più viaggi nel proprio account (protetti da RLS). Senza login funziona comunque in locale (`localStorage`).
+## Cosa fa
+- **Viaggio**: destinazione, date e gruppo; ogni elemento si cambia toccandolo.
+- **Date flessibili**: confronta il prezzo del volo partendo fino a 3 giorni prima o dopo, a parità di notti.
+- **Costi**: volo, hotel, attività e spese; totale, quota a persona e budget.
+- **Monitoraggio**: segue l'offerta più economica o quella scelta, e mostra la variazione dalla prima rilevazione. I prezzi si ricontrollano aprendo un viaggio dopo 24 ore o con "Aggiorna". Ad app chiusa non vengono controllati.
+- **Account** (facoltativo): ritrova viaggi e gruppi su più dispositivi.
 
-## Setup GitHub Pages
-1. Su GitHub vai in **Settings → Pages → Source** e seleziona **GitHub Actions**.
-2. Ad ogni push su `main`, il workflow `.github/workflows/deploy.yml` esegue i test e pubblica `public/`.
+## Struttura (`public/js`)
+| Percorso | Ruolo |
+| --- | --- |
+| `core/trip.js` | Regole del viaggio: costi, date, storico prezzi. Funzioni pure |
+| `core/store.js`, `core/sync.js` | Salvataggio locale e sincronizzazione |
+| `core/quotes.js` | Ricerche prezzi, cache, risultati in ritardo |
+| `api.js`, `supabaseClient.js` | Accesso alla rete |
+| `ui/` | Schermate e pannelli |
+| `app.js` | Collega le parti |
 
-## Setup Supabase Multi-User
-1. Crea un progetto gratuito su [supabase.com](https://supabase.com).
-2. Apri **SQL Editor** ed esegui il contenuto di [`supabase/schema.sql`](supabase/schema.sql).
-3. Copia **Project URL** e **Anon Public Key** (da *Project Settings → API*):
-   - Puoi salvarli nei **GitHub Repository Secrets** (`SUPABASE_URL`, `SUPABASE_ANON_KEY`) per iniettarli automaticamente in deploy, **oppure**
-   - Inserirli direttamente nell'app cliccando **Accedi → Configurazione Supabase**.
+## Configurazione
+1. **GitHub Pages**: Settings → Pages → Source → GitHub Actions. Ogni push su `main` esegue i test e pubblica `public/`.
+2. **Supabase**: esegui [`supabase/schema.sql`](supabase/schema.sql) nell'SQL Editor e salva `SUPABASE_URL` e `SUPABASE_ANON_KEY` nei secret del repository.
+3. **Ricerca prezzi**: `supabase functions deploy routestack-proxy`, con i secret `ROUTESTACK_API_KEY` e `ROUTESTACK_API_SECRET`.
 
-## Test locali
+## Test
 ```bash
-npm test
+npm test            # tutti
+npm run test:unit   # regole, archivio, sincronizzazione
+npm run test:e2e    # percorso completo in Chrome, con API simulate
 ```

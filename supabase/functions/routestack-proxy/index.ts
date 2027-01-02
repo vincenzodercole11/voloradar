@@ -105,7 +105,7 @@ function parseMinutes(dur: unknown, dep?: string, arr?: string): number {
       return Math.round((d2 - d1) / 60000);
     }
   }
-  return 120;
+  return 0;
 }
 
 function formatTime(val: unknown): string {
@@ -113,7 +113,7 @@ function formatTime(val: unknown): string {
   const iso = s.match(/T(\d{2}:\d{2})/);
   if (iso) return iso[1];
   const hm = s.match(/(\d{2}:\d{2})/);
-  return hm ? hm[1] : "09:00";
+  return hm ? hm[1] : "--:--";
 }
 
 function normalizeFlightLeg(segs: any[], fallbackOrigin: string, fallbackDest: string) {
@@ -143,7 +143,7 @@ function normalizeFlightLeg(segs: any[], fallbackOrigin: string, fallbackDest: s
     departureTime: formatTime(depRaw),
     arrivalTime: formatTime(arrRaw),
     nextDay: Boolean(depDay && arrDay && arrDay > depDay),
-    durationMinutes: totalDur || 120,
+    durationMinutes: totalDur,
     stops: Math.max(0, list.length - 1),
     layovers,
   };
@@ -195,7 +195,7 @@ async function handleFlights(token: string, params: any) {
       airlineCode;
     const flightNumber = firstSeg.flightNumber
       ? `${airlineCode} ${String(firstSeg.flightNumber).replace(/^[A-Z0-9]{2}\s*/, "")}`
-      : `${airlineCode} ${100 + idx}`;
+      : airlineCode;
 
     const rawUsd = Number(
       item?.ourprice ??
@@ -223,7 +223,7 @@ async function handleFlights(token: string, params: any) {
 }
 
 async function handleHotels(token: string, params: any) {
-  const { cityName, cityCode, checkIn, checkOut, guests = 2, children = 0, rooms = 1 } = params;
+  const { cityName, cityCode, checkIn, checkOut, guests = 2, children = 0, rooms = 1, childrenAges = [] } = params;
   const query = cityName || cityCode;
   const destRes = await rsPost("/mcp/hotel/search-destinations", token, { query, type: "DESTINATION" }, "USD");
   const destList = Array.isArray(destRes?.result)
@@ -244,7 +244,9 @@ async function handleHotels(token: string, params: any) {
   const roomsPayload = Array.from({ length: roomCount }, (_, idx) => ({
     adults: idx === 0 ? Math.max(1, Math.ceil(totalAdults / roomCount)) : Math.max(1, Math.floor(totalAdults / roomCount)),
     children: idx === 0 ? totalKids : 0,
-    childAges: idx === 0 ? Array(totalKids).fill(8) : [],
+    childAges: idx === 0
+      ? Array.from({ length: totalKids }, (_, i) => Number(childrenAges[i] ?? 8))
+      : [],
   }));
 
   const hotelRes = await rsPost(
@@ -277,8 +279,8 @@ async function handleHotels(token: string, params: any) {
     const totalUsd = Number(h.ourprice ?? h.totalRate ?? h.price ?? h.minPrice ?? 0);
     const totalPrice = Math.round(totalUsd * USD_TO_EUR);
     const pricePerNight = Math.max(1, Math.round(totalPrice / nights));
-    const ratingRaw = Number(h.reviews?.rating ?? h.rating ?? 8.5);
-    const stars = Math.min(5, Math.max(1, Math.round(Number(h.starRating ?? h.stars ?? 4))));
+    const ratingRaw = Number(h.reviews?.rating ?? h.rating ?? NaN);
+    const stars = Math.min(5, Math.round(Number(h.starRating ?? h.stars ?? 0))) || null;
     const facilities = Array.isArray(h.facilities) ? h.facilities.map((f: any) => f?.name).filter(Boolean) : [];
     const freeCancel = Boolean(h.freeCancellation ?? h.refundable);
     const breakfast = Boolean(
@@ -300,21 +302,15 @@ async function handleHotels(token: string, params: any) {
           query,
       ),
       stars,
-      rating: Number.isFinite(ratingRaw) ? Number(ratingRaw.toFixed(1)) : 8.5,
-      reviewsCount: Number(h.reviews?.count ?? h.reviewsCount ?? 120),
+      rating: Number.isFinite(ratingRaw) ? Number(ratingRaw.toFixed(1)) : null,
+      reviewsCount: Number(h.reviews?.count ?? h.reviewsCount ?? 0) || null,
       pricePerNight,
       totalPrice: totalPrice || pricePerNight * nights,
       nights,
       breakfastIncluded: breakfast,
       freeCancellation: freeCancel,
-      distanceKm: Number(h.distanceKm ?? 1.2),
-      amenities: facilities.length > 0
-        ? facilities.slice(0, 3)
-        : [
-            h.mainamenity || "Wi-Fi",
-            breakfast ? "Colazione inclusa" : "Check-in rapido",
-            freeCancel ? "Cancellazione gratuita" : "Tariffa standard",
-          ],
+      distanceKm: Number(h.distanceKm ?? 0) || null,
+      amenities: facilities.slice(0, 3),
     };
   }).filter((h: any) => h.totalPrice > 0);
 }
@@ -354,9 +350,9 @@ async function handleActivities(token: string, params: any) {
     providerName: "RouteStack Live",
     title: a.title || a.name || `Esperienza a ${searchTerm}`,
     category: a.category || "Tour guidati",
-    durationHours: Number(a.durationHours || 2.5),
-    price: Math.round(Number(a.price?.amount ?? a.fromPrice ?? a.price ?? 35) * USD_TO_EUR),
-    rating: Number(Number(a.rating ?? 4.8).toFixed(1)),
+    durationHours: Number(a.durationHours) || null,
+    price: Math.round(Number(a.price?.amount ?? a.fromPrice ?? a.price ?? 0) * USD_TO_EUR) || null,
+    rating: Number(a.rating) || null,
     skipLine: Boolean(a.skipTheLine ?? a.skipLine),
   }));
 }

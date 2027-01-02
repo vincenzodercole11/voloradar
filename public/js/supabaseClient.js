@@ -146,15 +146,6 @@ async function ensureSupabase() {
   return supabase;
 }
 
-export function getSupabaseStatus() {
-  return { ...supabaseConfig, clientReady: Boolean(supabase) };
-}
-
-export function saveLocalSupabaseConfig(url, anonKey) {
-  localStorage.setItem(LOCAL_SB_URL, (url || '').trim());
-  localStorage.setItem(LOCAL_SB_KEY, (anonKey || '').trim());
-}
-
 export function onAuthStateChange(callback) {
   if (typeof callback !== 'function') return () => {};
   authListeners.add(callback);
@@ -203,59 +194,22 @@ export async function signOutUser() {
   notifyAuthListeners(null);
 }
 
-export async function fetchUserTrips(userId) {
-  if (!supabase || !userId) return [];
-  const { data, error } = await supabase
-    .from('trips')
-    .select('*')
-    .eq('user_id', userId)
-    .order('updated_at', { ascending: false });
+export async function fetchTrips(userId) {
+  const client = await ensureSupabase();
+  const { data, error } = await client.from('trips').select('*').eq('user_id', userId);
   if (error) throw error;
   return data || [];
 }
 
-export async function saveTripToCloud(userId, trip) {
-  if (!supabase || !userId) return null;
-  const payload = {
-    user_id: userId,
-    title: trip.title || 'Il mio Viaggio',
-    origin: trip.origin || null,
-    destination: trip.destination || null,
-    departure_date: trip.departureDate || null,
-    return_date: trip.returnDate || null,
-    flight_json: trip.flight || null,
-    hotel_json: trip.hotel || null,
-    days_json: trip.days || []
-  };
-
-  if (trip.cloudId) {
-    const { data, error } = await supabase
-      .from('trips')
-      .update(payload)
-      .eq('id', trip.cloudId)
-      .eq('user_id', userId)
-      .select()
-      .single();
-    if (error) throw error;
-    return data;
-  }
-
-  const { data, error } = await supabase
-    .from('trips')
-    .insert(payload)
-    .select()
-    .single();
+export async function upsertTrip(row) {
+  const client = await ensureSupabase();
+  const { error } = await client.from('trips').upsert(row, { onConflict: 'id' });
   if (error) throw error;
-  return data;
 }
 
-export async function deleteTripFromCloud(userId, cloudId) {
-  if (!supabase || !userId || !cloudId) return;
-  const { error } = await supabase
-    .from('trips')
-    .delete()
-    .eq('id', cloudId)
-    .eq('user_id', userId);
+export async function deleteTrip(userId, id) {
+  const client = await ensureSupabase();
+  const { error } = await client.from('trips').delete().eq('id', id).eq('user_id', userId);
   if (error) throw error;
 }
 

@@ -1,4 +1,4 @@
-import { WORLD_AIRPORTS_RAW } from './worldAirportsData.js?v=20270102u';
+import { WORLD_AIRPORTS_RAW } from './worldAirportsData.js';
 
 const CURATED_AIRPORTS = [
   // Città multi-aeroporto (qualsiasi scalo della città)
@@ -323,4 +323,11 @@ export function extractIata(inputVal, datasetIata) {
   if (/^[A-Z]{3}$/.test(bare)) return bare;
   const match = findAirports(inputVal)[0];
   return match ? match.iata : '';
+}
+
+// { iata, city } a partire da un codice o da testo come "Roma (FCO)"
+export function placeFrom(text) {
+  const code = text && extractIata(text, '');
+  const a = code && (AIRPORTS.find((x) => x.iata === code && x.isCity) || AIRPORTS.find((x) => x.iata === code));
+  return a ? { iata: a.iata, city: a.city } : null;
 }

@@ -1,112 +1,166 @@
 import assert from 'node:assert/strict';
-import { AIRPORTS, findAirports, extractIata } from '../public/js/airports.js';
-import {
-  searchFlightsLocal,
-  searchHotelsLocal,
-  searchActivitiesLocal
-} from '../public/js/travelEngine.js';
+import { AIRPORTS, findAirports, extractIata, placeFrom } from '../public/js/airports.js';
+import { addDaysIso, getItalianHolidaysMap } from '../public/js/italianCalendar.js';
+import * as T from '../public/js/core/trip.js';
+import { createStore } from '../public/js/core/store.js';
+import { createSync } from '../public/js/core/sync.js';
+import { createQuotes } from '../public/js/core/quotes.js';
+import { html } from '../public/js/ui/html.js';
 
-async function runTests() {
-  // 1. Worldwide airport catalog (4000+ IATA airports), Bora Bora, accent-insensitive search & IATA extraction
-  assert.ok(AIRPORTS.length >= 4000, `Expected 4000+ worldwide airports, got ${AIRPORTS.length}`);
-  const romeMatches = findAirports('Roma');
-  assert.ok(romeMatches.some((a) => a.iata === 'FCO'), 'Should find FCO for Roma');
-  const boraMatches = findAirports('bora bora');
-  assert.equal(boraMatches[0]?.iata, 'BOB', 'Searching "bora bora" must return Bora Bora (BOB) first');
-  const maleMatches = findAirports('male');
-  assert.ok(maleMatches.some((a) => a.iata === 'MLE'), 'Accent-insensitive search "male" must match Malé (MLE)');
-  const ushuaiaMatches = findAirports('ushuaia');
-  assert.ok(ushuaiaMatches.some((a) => a.iata === 'USH'), 'Worldwide catalog must include Ushuaia (USH)');
-  assert.equal(extractIata('Roma (FCO)', ''), 'FCO');
-  assert.equal(extractIata('Bora Bora (BOB)', ''), 'BOB');
-  assert.equal(extractIata('Londra', 'LHR'), 'LHR');
+const ROM = { iata: 'ROM', city: 'Roma' };
+const LIS = { iata: 'LIS', city: 'Lisbona' };
+const dep = addDaysIso(T.todayIso(), 40);
+const trip = (o = {}) => T.createTrip({ origin: ROM, destination: LIS, dep, ret: addDaysIso(dep, 5), flex: 2, group: { id: 'g', name: 'Noi', adults: 2, childrenAges: [4] }, ...o });
+const leg = (stops = 0) => ({ departureTime: '09:00', arrivalTime: '12:00', durationMinutes: 180, stops });
+const flight = (n, price, stops = 0) => ({ flightNumber: n, price, outbound: leg(stops), inbound: leg(stops) });
+const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; };
 
-  // 2. Client-side Flight search (round-trip + children)
-  const flights = searchFlightsLocal({
-    origin: 'FCO',
-    destination: 'LHR',
-    departureDate: '2027-02-10',
-    returnDate: '2027-02-14',
-    passengers: 2,
-    children: 0,
-    cabin: 'ECONOMY'
-  });
-  assert.ok(flights.length >= 6, 'Should return flights');
-  assert.ok(flights[0].inbound !== null, 'Round-trip should include inbound leg');
-  for (let i = 1; i < flights.length; i++) {
-    assert.ok(flights[i].price >= flights[i - 1].price, 'Flights should be sorted by price');
+const tests = {
+  'catalogo aeroporti'() {
+    assert.ok(AIRPORTS.length >= 4000);
+    assert.equal(findAirports('bora bora')[0].iata, 'BOB');
+    assert.equal(extractIata('Roma (FCO)', ''), 'FCO');
+    assert.equal(placeFrom('Roma (ROM)').city, 'Roma');
+    assert.equal(placeFrom(''), null);
+  },
+  'festività italiane'() {
+    assert.equal(getItalianHolidaysMap(2027)['2027-03-28'], 'Pasqua');
+    assert.equal(addDaysIso('2027-03-25', 3), '2027-03-28');
+  },
+  'html: escape automatico'() {
+    assert.equal(String(html`<p title="${'"x"'}">${'<b>'}${[html`<i>${'&'}</i>`]}${null}${0}</p>`), '<p title="&quot;x&quot;">&lt;b&gt;<i>&amp;</i>0</p>');
+  },
+  'costi per gruppo e per persona'() {
+    let t = T.applyResults(trip(), 'flight', [flight('A', 300), flight('B', 200)], 1);
+    t = { ...t, items: [{ id: '1', title: 'x', price: 10, per: 'person', day: 0 }, { id: '2', title: 'y', price: 40, per: 'group', day: null }] };
+    const c = T.costs(t);
+    assert.deepEqual([c.flight, c.hotel, c.extras, c.total, c.perPerson, c.complete], [200, null, 70, 270, 90, false]);
+  },
+  'un prezzo vale solo per le date e il gruppo cercati'() {
+    const t = T.applyResults(trip(), 'flight', [flight('A', 300)], 1);
+    assert.equal(T.costs(T.shiftDeparture(t, addDaysIso(dep, 1))).flight, null);
+    assert.equal(T.costs({ ...t, group: { ...t.group, adults: 3 } }).flight, null);
+  },
+  'prenotato: bloccato anche se cambiano le ricerche'() {
+    const t = T.bookItem(T.applyResults(trip(), 'flight', [flight('A', 300)], 1), 'flight', 280);
+    assert.equal(T.costs(T.applyResults(t, 'flight', [flight('A', 100)], 2)).flight, 280);
+    assert.equal(T.needsRefresh(t, 'flight'), false);
+  },
+  'volo scelto: storico, e avviso se sparisce'() {
+    let t = T.pinItem(trip(), 'flight', flight('A', 300), 1);
+    t = T.applyResults(t, 'flight', [flight('A', 260), flight('B', 90)], 2);
+    assert.equal(T.costs(t).flight, 260);
+    assert.equal(T.trend(t.flight).delta, -40);
+    t = T.applyResults(t, 'flight', [flight('B', 90)], 3);
+    assert.equal(t.flight.missing, true);
+    assert.equal(T.costs(t).flight, 260);
+  },
+  'solo diretti'() {
+    const t = T.applyResults({ ...trip(), directOnly: true }, 'flight', [flight('A', 100, 1), flight('B', 200)], 1);
+    assert.equal(t.flight.item.flightNumber, 'B');
+  },
+  'date flessibili: finestra ferma, niente passato, durata invariata'() {
+    const t = T.shiftDeparture(trip(), addDaysIso(dep, 2));
+    assert.equal(T.nights(t), 5);
+    assert.deepEqual(T.candidateDates(t), [-2, -1, 0, 1, 2].map((d) => addDaysIso(dep, d)));
+    assert.equal(T.candidateDates(t, dep).length, 3);
+  },
+  'viaggio accorciato: le attività fuori periodo perdono la data'() {
+    const t = T.setDates({ ...trip(), items: [{ id: '1', day: 5 }, { id: '2', day: 1 }] }, { dep, ret: addDaysIso(dep, 2) });
+    assert.deepEqual(t.items.map((i) => i.day), [null, 1]);
+  },
+  'righe cloud: andata e ritorno, e formato delle versioni precedenti'() {
+    const t = trip();
+    assert.deepEqual(T.fromRow(JSON.parse(JSON.stringify(T.toRow(t, 'u'))), placeFrom), JSON.parse(JSON.stringify(t)));
+    const old = T.fromRow({ id: 'x', origin: 'Roma (FCO)', destination: 'LHR', departure_date: dep, return_date: addDaysIso(dep, 3), updated_at: '2026-01-01T00:00:00Z',
+      flight_json: flight('A', 120), hotel_json: { id: 'h', name: 'H', totalPrice: 300 }, days_json: [{ items: [{ title: 'Museo', price: 10 }] }] }, placeFrom);
+    assert.ok(T.isValidTrip(old));
+    assert.deepEqual([old.origin.iata, old.destination.iata, T.costs(old).total], ['FCO', 'LHR', 430]);
+    assert.equal(T.fromRow({ id: 'y', days_json: [] }, placeFrom), null);
+  },
+  'archivio: dati locali corrotti non bloccano l’app'() {
+    const s = memory();
+    s.setItem('voloradar_trips_v2', '{rotto');
+    assert.deepEqual(createStore(s).list(), []);
+    s.setItem('voloradar_trips_v2', JSON.stringify({ trips: { a: { id: 'a' } } }));
+    assert.deepEqual(createStore(s).list(), []);
+  },
+  'sincronizzazione tra due dispositivi'() {
+    const a = createStore(memory());
+    const b = createStore(memory());
+    const t = a.add(trip());
+    assert.equal(a.dirty().length, 1);
+    a.markSynced(t.id, t.updatedAt);
+    b.mergeCloud([t]);
+    assert.equal(b.dirty().length, 0);
+    const newer = b.update(t.id, (x) => ({ ...x, budget: 900 }));
+    a.mergeCloud([newer]);
+    assert.equal(a.get(t.id).budget, 900);
+    a.update(t.id, (x) => ({ ...x, budget: 1000 }));
+    a.mergeCloud([newer]);
+    assert.equal(a.get(t.id).budget, 1000, 'la modifica locale più recente vince');
+    a.mergeCloud([]);
+    assert.ok(a.get(t.id), 'eliminato altrove ma modificato qui: resta');
+    b.markSynced(t.id, newer.updatedAt);
+    b.mergeCloud([]);
+    assert.equal(b.get(t.id), null, 'eliminato altrove: sparisce');
+  },
+  async 'sync: errore di rete, poi ripresa senza perdite'() {
+    const store = createStore(memory());
+    const t = store.add(trip());
+    const rows = new Map();
+    let down = true;
+    const cloud = {
+      fetchTrips: async () => { if (down) throw new Error('rete'); return [...rows.values()]; },
+      upsertTrip: async (r) => rows.set(r.id, structuredClone(r)),
+      deleteTrip: async (_u, id) => rows.delete(id)
+    };
+    const states = [];
+    const warn = console.warn; console.warn = () => {};
+    const sync = createSync({ store, cloud, findPlace: placeFrom, onState: (s) => states.push(s) });
+    await sync.start('u');
+    console.warn = warn;
+    assert.equal(states.at(-1), 'error');
+    assert.ok(store.get(t.id));
+    down = false;
+    await sync.pull();
+    assert.equal(rows.size, 1);
+    store.remove(t.id);
+    await sync.pull();
+    assert.deepEqual([rows.size, store.list().length], [0, 0], 'il viaggio eliminato non ritorna');
+    // Eliminato mentre il suo caricamento è ancora in corso
+    const u = store.add(trip());
+    const upsert = cloud.upsertTrip;
+    cloud.upsertTrip = async (r) => { store.remove(u.id); await upsert(r); };
+    await sync.pull();
+    cloud.upsertTrip = upsert;
+    await sync.pull();
+    assert.deepEqual([rows.size, store.list().length], [0, 0]);
+  },
+  async 'ricerche: un risultato in ritardo non sovrascrive date nuove'() {
+    const store = createStore(memory());
+    const t = store.add(trip({ flex: 0 }));
+    const pending = [];
+    const quotes = createQuotes({ store, search: (action, p) => new Promise((ok) => pending.push({ action, p, ok })) });
+    const first = quotes.refreshKind(t.id, 'flight');
+    store.update(t.id, (x) => T.shiftDeparture(x, addDaysIso(dep, 1)));
+    const second = quotes.refreshKind(t.id, 'flight');
+    pending[1].ok([flight('NEW', 500)]);
+    await second;
+    pending[0].ok([flight('OLD', 1)]);
+    await first;
+    assert.equal(T.costs(store.get(t.id)).flight, 500);
   }
+};
 
-  const flightsWithKids = searchFlightsLocal({
-    origin: 'FCO',
-    destination: 'LHR',
-    departureDate: '2027-02-10',
-    returnDate: '2027-02-14',
-    passengers: 2,
-    children: 2,
-    cabin: 'ECONOMY'
-  });
-  assert.ok(flightsWithKids[0].price > flights[0].price, 'Adding children should increase flight price');
-
-  // 3. Client-side Hotel search (children + nights)
-  const hotels = searchHotelsLocal({
-    cityCode: 'LHR',
-    cityName: 'Londra',
-    checkIn: '2027-02-10',
-    checkOut: '2027-02-14',
-    children: 0,
-    rooms: 1
-  });
-  assert.ok(hotels.length >= 6, 'Should return hotels');
-  assert.equal(hotels[0].nights, 4);
-
-  const hotelsWithKids = searchHotelsLocal({
-    cityCode: 'LHR',
-    cityName: 'Londra',
-    checkIn: '2027-02-10',
-    checkOut: '2027-02-14',
-    children: 2,
-    rooms: 1
-  });
-  assert.ok(hotelsWithKids[0].totalPrice > hotels[0].totalPrice, 'Adding children should adjust hotel price');
-
-  // 4. Client-side Activities search
-  const activities = searchActivitiesLocal({ cityCode: 'LHR', cityName: 'Londra' });
-  assert.ok(activities.length >= 5, 'Should return curated London activities');
-
-  // 5. Italian holidays & red days
-  const { getItalianHolidaysMap, getItalianRedDayInfo, addDaysIso } = await import('../public/js/italianCalendar.js');
-  const holidays2027 = getItalianHolidaysMap(2027);
-  assert.equal(holidays2027['2027-03-28'], 'Pasqua');
-  assert.equal(holidays2027['2027-03-29'], "Lunedì dell'Angelo (Pasquetta)");
-  assert.equal(holidays2027['2027-04-25'], 'Festa della Liberazione');
-  assert.equal(getItalianRedDayInfo('2027-05-01').isRed, true);
-  assert.equal(addDaysIso('2027-03-25', 3), '2027-03-28');
-
-  // 6. HTML <-> app.js DOM ID integrity check (no unguarded null DOM references)
-  const fs = await import('node:fs');
-  const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  const appJs = fs.readFileSync(new URL('../public/js/app.js', import.meta.url), 'utf8');
-  const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
-  const getByIdMatches = [...appJs.matchAll(/const\s+(\w+)\s*=\s*document\.getElementById\('([^']+)'\)/g)];
-
-  for (const [, varName, domId] of getByIdMatches) {
-    if (!htmlIds.has(domId)) {
-      const unguardedUse = new RegExp(`\\b${varName}\\.(?!\\?)`, 'g');
-      const lines = appJs.split('\n');
-      lines.forEach((line, idx) => {
-        if (unguardedUse.test(line) && !line.includes(`if (${varName}`) && !line.includes(`if (!${varName}`)) {
-          throw new Error(`Missing DOM id="#${domId}" in index.html used unguarded via ${varName} at app.js:${idx + 1}`);
-        }
-      });
-    }
+let failed = 0;
+for (const [name, fn] of Object.entries(tests)) {
+  try {
+    await fn();
+    console.log(`ok   ${name}`);
+  } catch (err) {
+    failed++;
+    console.error(`FAIL ${name}\n${err.stack}`);
   }
-
-  // 7. Real Headless Chrome E2E Browser verification (zero runtime errors + login/reload/logout UI state)
-  const { runBrowserE2ETests } = await import('./e2e-browser.mjs');
-  await runBrowserE2ETests();
-
-  console.log('All VoloRadar GitHub Pages + Travel Engine + Headless Chrome E2E tests passed!');
 }
-
-runTests();
+process.exit(failed ? 1 : 0);
