@@ -254,7 +254,7 @@ export function legSheet({ getTrip, index, quotes, ground, onSave }) {
     if (!rides.length) return html`<p class="muted">${mode === 'car' ? 'Nessun percorso trovato in auto.' : `Negli orari pubblici non c’è ${mode === 'bus' ? 'un bus' : 'un treno'} per questa tratta. Prova su Google Maps.`}</p>`;
     return html`${ridesDay !== day ? html`<p class="muted">Gli orari del ${dayMonth(day)} non sono ancora usciti: questi sono del ${weekday(ridesDay)} ${dayMonth(ridesDay)}.</p>` : ''}
       <ul class="options">${rides.map((o, i) => {
-        const cost = mode === 'train' ? estimate(from, to, o.fast, group) : null;
+        const cost = mode === 'train' ? estimate(from, to, o, group) : null;
         const active = sameRide(o, pick);
         return html`<li><button type="button" class="option ${active ? 'is-active' : ''}" data-ride="${i}" data-key="ride-${i}" aria-pressed="${active ? 'true' : 'false'}">
           <span class="row-title">${o.name}</span><span class="row-price">${cost ? `circa ${euro(cost)}` : ''}</span>
@@ -309,7 +309,7 @@ export function legSheet({ getTrip, index, quotes, ground, onSave }) {
       on(el, '#legPrice', 'input', (i) => { price = i.value; guess = false; });
       on(el, '[data-ride]', 'click', (b) => {
         pick = rides[Number(b.dataset.ride)];
-        const cost = mode === 'train' ? estimate(from, to, pick.fast, group) : null;
+        const cost = mode === 'train' ? estimate(from, to, pick, group) : null;
         if (!price || guess) { price = cost ? String(cost) : ''; guess = Boolean(cost); }
         sheet.draw();
       });

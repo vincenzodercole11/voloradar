@@ -277,8 +277,11 @@ const tests = {
     assert.equal(asked.length, 2);
     await ground(tokyo, kyoto, 'train', day);
     assert.equal(asked.length, 2, 'risposta riusata');
-    assert.equal(estimate(kyoto, tokyo, true, { adults: 2, childrenAges: [8, 3] }), 205);
-    assert.equal(estimate(tokyo, citiesOf('IT')[0], true, { adults: 1, childrenAges: [] }), null);
+    assert.equal(estimate(kyoto, tokyo, o, { adults: 2, childrenAges: [8, 3] }), 205);
+    const one = { adults: 1, childrenAges: [] };
+    assert.equal(estimate(tokyo, citiesOf('IT')[0], o, one), null);
+    assert.equal(estimate(kyoto, citiesOf('JP')[2], { name: 'Treno regionale JR', fast: false }, one), 3);
+    assert.equal(estimate(kyoto, citiesOf('JP')[2], { name: 'Haruka 11', fast: false }, one), null);
   },
   'avvisi: testo e apertura del viaggio'() {
     const one = dropMessage('x1', 'Lisbona', [{ kind: 'flight', city: 'Lisbona', price: 1228, by: 45 }]);

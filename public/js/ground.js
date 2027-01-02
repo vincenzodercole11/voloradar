@@ -40,9 +40,11 @@ const FARES = [
   ['Kyoto', 'Osaka', 580, false], ['Kyoto', 'Nara', 720, false]
 ];
 const english = (stop) => stop.query.split(',')[0];
-export function estimate(from, to, fast, group) {
+// Gli espressi locali (Haruka, Thunderbird…) hanno un supplemento che non conosciamo: niente stima
+export function estimate(from, to, ride, group) {
+  if (!ride.fast && !ride.name.startsWith(MODE_NAMES.REGIONAL_RAIL)) return null;
   const pair = [english(from), english(to)];
-  const fare = FARES.find(([a, b, , f]) => pair.includes(a) && pair.includes(b) && a !== b && f === fast);
+  const fare = FARES.find(([a, b, , f]) => pair.includes(a) && pair.includes(b) && a !== b && f === ride.fast);
   if (!fare || !/, Japan$/.test(from.query) || !/, Japan$/.test(to.query)) return null;
   const heads = group.adults + group.childrenAges.reduce((n, age) => n + (age < 6 ? 0 : age < 12 ? 0.5 : 1), 0);
   return Math.round((fare[2] * heads) / YEN);
