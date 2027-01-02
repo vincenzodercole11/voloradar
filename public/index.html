@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/styles.css?v=20270102m" />
+  <link rel="stylesheet" href="./css/styles.css?v=20270102n" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <meta name="theme-color" content="#0284c7" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -86,6 +86,10 @@
                   <input type="radio" name="tripType" value="oneway" />
                   <span>Solo andata</span>
                 </label>
+                <label class="trip-option">
+                  <input type="radio" name="tripType" value="multicity" />
+                  <span>Multi-destinazione</span>
+                </label>
               </div>
 
               <div class="inline-groups-wrap">
@@ -142,7 +146,7 @@
               </div>
             </div>
 
-            <div class="search-fields-grid search-fields-clean">
+            <div id="singleTripFields" class="search-fields-grid search-fields-clean">
               <div class="field-group autocomplete-wrapper">
                 <div class="label-row">
                   <label for="originInput">Partenza</label>
@@ -175,6 +179,14 @@
 
               <div class="search-submit-wrap">
                 <button type="submit" id="searchSubmitBtn" class="btn-primary">Cerca voli</button>
+              </div>
+            </div>
+
+            <div id="multiCitySection" class="multi-city-section" hidden>
+              <div id="multiCityLegsList" class="multi-legs-list"></div>
+              <div class="multi-city-actions">
+                <button type="button" id="addMultiLegBtn" class="btn-outline btn-sm">+ Aggiungi tappa</button>
+                <button type="submit" id="multiSearchSubmitBtn" class="btn-primary">Cerca tratte</button>
               </div>
             </div>
 
@@ -655,7 +667,7 @@
     </div>
   </dialog>
 
-  <script src="./js/env.js?v=20270102m"></script>
-  <script type="module" src="./js/app.js?v=20270102m"></script>
+  <script src="./js/env.js?v=20270102n"></script>
+  <script type="module" src="./js/app.js?v=20270102n"></script>
 </body>
 </html>

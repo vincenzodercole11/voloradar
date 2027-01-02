@@ -1,4 +1,4 @@
-import { findAirports, extractIata } from './airports.js?v=20270102m';
+import { findAirports, extractIata } from './airports.js?v=20270102n';
 import {
   searchFlightsLocal,
   searchHotelsLocal,
@@ -6,7 +6,7 @@ import {
   searchFlightsWithFallback,
   searchHotelsWithFallback,
   searchActivitiesWithFallback
-} from './travelEngine.js?v=20270102m';
+} from './travelEngine.js?v=20270102n';
 import {
   initSupabase,
   getSupabaseStatus,
@@ -21,8 +21,8 @@ import {
   deleteTripFromCloud,
   fetchTravelerProfile,
   saveTravelerProfile
-} from './supabaseClient.js?v=20270102m';
-import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102m';
+} from './supabaseClient.js?v=20270102n';
+import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102n';
 
 const RECENT_KEY = 'voloradar_recent_searches_v1';
 const TRIP_KEY = 'voloradar_trip_v1';
@@ -44,6 +44,7 @@ const state = {
 
   user: null,
   cloudTrips: [],
+  multiLegs: [],
   trip: loadTrip()
 };
 
@@ -263,12 +264,164 @@ function initDates() {
 
 function setupTripToggle() {
   const radios = document.querySelectorAll('input[name="tripType"]');
-  radios.forEach((r) => {
-    r.addEventListener('change', () => {
-      const isRoundTrip = r.value === 'roundtrip' && r.checked;
-      returnDateGroup.style.display = isRoundTrip ? 'flex' : 'none';
-      returnDateInput.required = isRoundTrip;
+  const singleTripFields = document.getElementById('singleTripFields');
+  const multiCitySection = document.getElementById('multiCitySection');
+  const multiCityLegsList = document.getElementById('multiCityLegsList');
+  const addMultiLegBtn = document.getElementById('addMultiLegBtn');
+
+  function ensureDefaultMultiLegs() {
+    if (state.multiLegs.length >= 2) return;
+    const baseDate = departureDateInput.value || formatDateISO(new Date());
+    state.multiLegs = [
+      {
+        origin: originInput.value || '',
+        originIata: originInput.dataset.iata || '',
+        originCity: originInput.dataset.city || '',
+        destination: destinationInput.value || '',
+        destinationIata: destinationInput.dataset.iata || '',
+        destinationCity: destinationInput.dataset.city || '',
+        date: baseDate
+      },
+      {
+        origin: destinationInput.value || '',
+        originIata: destinationInput.dataset.iata || '',
+        originCity: destinationInput.dataset.city || '',
+        destination: '',
+        destinationIata: '',
+        destinationCity: '',
+        date: addDaysIso(baseDate, 4)
+      }
+    ];
+  }
+
+  function renderMultiLegs() {
+    if (!multiCityLegsList) return;
+    const minDate = departureDateInput.min || formatDateISO(new Date());
+    multiCityLegsList.innerHTML = state.multiLegs
+      .map(
+        (_, idx) => `
+      <div class="multi-leg-row" data-leg-idx="${idx}">
+        <span class="multi-leg-badge">Tratta ${idx + 1}</span>
+        <div class="field-group autocomplete-wrap">
+          <input type="text" class="multi-origin-input" placeholder="Da (città o aeroporto)" autocomplete="off" aria-label="Partenza tratta ${idx + 1}" />
+          <ul class="suggestions-list multi-origin-suggestions" hidden></ul>
+        </div>
+        <div class="field-group autocomplete-wrap">
+          <input type="text" class="multi-dest-input" placeholder="A (città o aeroporto)" autocomplete="off" aria-label="Destinazione tratta ${idx + 1}" />
+          <ul class="suggestions-list multi-dest-suggestions" hidden></ul>
+        </div>
+        <input type="date" class="multi-date-input" min="${minDate}" aria-label="Data tratta ${idx + 1}" />
+        ${state.multiLegs.length > 2 ? `<button type="button" class="btn-ghost btn-sm multi-remove-leg-btn" aria-label="Rimuovi tratta ${idx + 1}">✕</button>` : ''}
+      </div>`
+      )
+      .join('');
+
+    multiCityLegsList.querySelectorAll('.multi-leg-row').forEach((row) => {
+      const idx = Number(row.dataset.legIdx);
+      const leg = state.multiLegs[idx];
+      const origEl = row.querySelector('.multi-origin-input');
+      const origList = row.querySelector('.multi-origin-suggestions');
+      const destEl = row.querySelector('.multi-dest-input');
+      const destList = row.querySelector('.multi-dest-suggestions');
+      const dateEl = row.querySelector('.multi-date-input');
+      const removeBtn = row.querySelector('.multi-remove-leg-btn');
+
+      origEl.value = leg.origin || '';
+      origEl.dataset.iata = leg.originIata || '';
+      origEl.dataset.city = leg.originCity || '';
+      destEl.value = leg.destination || '';
+      destEl.dataset.iata = leg.destinationIata || '';
+      destEl.dataset.city = leg.destinationCity || '';
+      dateEl.value = leg.date || minDate;
+
+      setupAutocomplete(origEl, origList);
+      setupAutocomplete(destEl, destList);
+
+      const syncOrig = () => {
+        leg.origin = origEl.value;
+        leg.originIata = origEl.dataset.iata || '';
+        leg.originCity = origEl.dataset.city || '';
+      };
+      origEl.addEventListener('input', syncOrig);
+      origList.addEventListener('mousedown', () => setTimeout(syncOrig, 0));
+
+      const syncDest = () => {
+        const prevDest = leg.destination;
+        leg.destination = destEl.value;
+        leg.destinationIata = destEl.dataset.iata || '';
+        leg.destinationCity = destEl.dataset.city || '';
+
+        const nextLeg = state.multiLegs[idx + 1];
+        if (nextLeg && (!nextLeg.origin || nextLeg.origin === prevDest)) {
+          nextLeg.origin = leg.destination;
+          nextLeg.originIata = leg.destinationIata;
+          nextLeg.originCity = leg.destinationCity;
+          const nextOrigEl = multiCityLegsList.querySelector(`.multi-leg-row[data-leg-idx="${idx + 1}"] .multi-origin-input`);
+          if (nextOrigEl) {
+            nextOrigEl.value = nextLeg.origin;
+            nextOrigEl.dataset.iata = nextLeg.originIata;
+            nextOrigEl.dataset.city = nextLeg.originCity;
+          }
+        }
+      };
+      destEl.addEventListener('input', syncDest);
+      destList.addEventListener('mousedown', () => setTimeout(syncDest, 0));
+
+      dateEl.addEventListener('change', () => {
+        leg.date = dateEl.value;
+      });
+
+      if (removeBtn) {
+        removeBtn.addEventListener('click', () => {
+          state.multiLegs.splice(idx, 1);
+          renderMultiLegs();
+        });
+      }
     });
+
+    if (addMultiLegBtn) {
+      addMultiLegBtn.disabled = state.multiLegs.length >= 4;
+    }
+  }
+
+  addMultiLegBtn?.addEventListener('click', () => {
+    if (state.multiLegs.length >= 4) return;
+    const last = state.multiLegs[state.multiLegs.length - 1] || {};
+    state.multiLegs.push({
+      origin: last.destination || '',
+      originIata: last.destinationIata || '',
+      originCity: last.destinationCity || '',
+      destination: '',
+      destinationIata: '',
+      destinationCity: '',
+      date: last.date ? addDaysIso(last.date, 3) : departureDateInput.value || formatDateISO(new Date())
+    });
+    renderMultiLegs();
+  });
+
+  function applyTripMode() {
+    const mode = document.querySelector('input[name="tripType"]:checked')?.value || 'roundtrip';
+    const isRoundTrip = mode === 'roundtrip';
+    const isMultiCity = mode === 'multicity';
+
+    returnDateGroup.style.display = isRoundTrip ? 'flex' : 'none';
+    returnDateInput.required = isRoundTrip;
+
+    if (singleTripFields) singleTripFields.hidden = isMultiCity;
+    if (multiCitySection) multiCitySection.hidden = !isMultiCity;
+
+    originInput.required = !isMultiCity;
+    destinationInput.required = !isMultiCity;
+    departureDateInput.required = !isMultiCity;
+
+    if (isMultiCity) {
+      ensureDefaultMultiLegs();
+      renderMultiLegs();
+    }
+  }
+
+  radios.forEach((r) => {
+    r.addEventListener('change', applyTripMode);
   });
 }
 
@@ -663,14 +816,151 @@ function renderFlights(flights) {
 
 async function handleFlightSearch(e) {
   e.preventDefault();
-  const origin = extractIata(originInput.value, originInput.dataset.iata);
-  const destination = extractIata(destinationInput.value, destinationInput.dataset.iata);
   const tripType = document.querySelector('input[name="tripType"]:checked')?.value || 'roundtrip';
-  const departureDate = departureDateInput.value;
-  const returnDate = tripType === 'roundtrip' ? returnDateInput.value : '';
   const passengers = passengersInput.value;
   const children = childrenInput.value;
   const cabin = cabinInput.value;
+
+  if (tripType === 'multicity') {
+    const legs = (state.multiLegs || []).map((leg) => ({
+      origin: extractIata(leg.origin, leg.originIata),
+      destination: extractIata(leg.destination, leg.destinationIata),
+      originLabel: leg.origin,
+      destinationLabel: leg.destination,
+      departureDate: leg.date
+    }));
+
+    if (
+      legs.length < 2 ||
+      legs.some((l) => !l.origin || !l.destination || !l.departureDate || l.origin === l.destination)
+    ) {
+      alert('Compila tutte le tratte con aeroporti di partenza e destinazione validi e diversi, e seleziona le date.');
+      return;
+    }
+
+    const flightsTab = document.getElementById('tab-flights');
+    const compactRouteText = document.getElementById('compactRouteText');
+    const compactMetaText = document.getElementById('compactMetaText');
+    const flexResultsBar = document.getElementById('flexResultsBar');
+    const multiSearchSubmitBtn = document.getElementById('multiSearchSubmitBtn');
+
+    if (flightsTab) {
+      flightsTab.classList.add('has-results');
+      flightsTab.classList.remove('search-expanded');
+    }
+    if (compactRouteText) {
+      compactRouteText.textContent = legs.map((l) => `${l.origin} → ${l.destination}`).join(' · ');
+    }
+    if (compactMetaText) {
+      const kidsText = Number(children) > 0 ? `, ${children} bamb.` : '';
+      compactMetaText.textContent = `${legs.length} tratte · ${passengers} ad.${kidsText}`;
+    }
+    if (flexResultsBar) {
+      flexResultsBar.hidden = true;
+      flexResultsBar.innerHTML = '';
+    }
+
+    resultsSection.hidden = false;
+    loadingState.hidden = false;
+    errorState.hidden = true;
+    flightsList.innerHTML = '';
+    searchSubmitBtn.disabled = true;
+    if (multiSearchSubmitBtn) multiSearchSubmitBtn.disabled = true;
+
+    try {
+      const legResults = await Promise.all(
+        legs.map(async (leg, idx) => {
+          const res = await searchFlightsWithFallback(
+            {
+              origin: leg.origin,
+              destination: leg.destination,
+              departureDate: leg.departureDate,
+              returnDate: '',
+              passengers: Number(passengers),
+              children: Number(children),
+              cabin
+            },
+            getSupabaseStatus()
+          );
+          const minPrice = res.items.length ? Math.min(...res.items.map((f) => f.price)) : null;
+          return { idx, leg, minPrice, ...res };
+        })
+      );
+
+      const activateLeg = (legIdx) => {
+        const chosen = legResults[legIdx] || legResults[0];
+        if (!chosen) return;
+        const legQuery = {
+          origin: chosen.leg.origin,
+          destination: chosen.leg.destination,
+          originLabel: chosen.leg.originLabel,
+          destinationLabel: chosen.leg.destinationLabel,
+          departureDate: chosen.leg.departureDate,
+          returnDate: '',
+          tripType: 'oneway',
+          passengers,
+          children,
+          cabin
+        };
+        state.lastQuery = legQuery;
+        state.metaLinks = buildMetaSearchLinks(legQuery);
+        metaLinksContainer.innerHTML = state.metaLinks
+          .map((l) => `<a class="meta-pill-link" href="${l.url}" target="_blank" rel="noopener noreferrer">${l.name} ↗</a>`)
+          .join('');
+        state.allFlights = chosen.items;
+        demoNoticeBanner.hidden = true;
+
+        if (flexResultsBar) {
+          flexResultsBar.querySelectorAll('.flex-date-card').forEach((b) => {
+            b.classList.toggle('active', Number(b.dataset.legIdx) === chosen.idx);
+          });
+        }
+
+        if (!chosen.items.length) {
+          resultsCountText.textContent = '0 voli trovati';
+          if (routeSummaryText) {
+            routeSummaryText.textContent = `Tratta ${chosen.idx + 1}: ${chosen.leg.origin} → ${chosen.leg.destination} · ${chosen.leg.departureDate}`;
+          }
+          flightsList.innerHTML = `<div class="empty-state"><strong>Nessun volo trovato per la tratta ${chosen.idx + 1} (${chosen.leg.origin} → ${chosen.leg.destination})</strong>${chosen.reason ? `<p class="muted-text">${chosen.reason}</p>` : ''}<p class="muted-text">Prova un'altra data o apri i link di confronto qui sopra.</p></div>`;
+          return;
+        }
+        populateDynamicFilters(state.allFlights);
+        applyFiltersAndSort();
+      };
+
+      if (flexResultsBar) {
+        flexResultsBar.innerHTML = legResults
+          .map(
+            (r) => `
+          <button type="button" class="flex-date-card" data-leg-idx="${r.idx}">
+            <span>Tratta ${r.idx + 1}: ${r.leg.origin} → ${r.leg.destination} · ${r.leg.departureDate.slice(5)}</span>
+            <strong>${r.minPrice !== null ? `€ ${r.minPrice}` : 'N/D'}</strong>
+          </button>`
+          )
+          .join('');
+        flexResultsBar.hidden = false;
+        flexResultsBar.querySelectorAll('.flex-date-card').forEach((btn) => {
+          btn.addEventListener('click', () => activateLeg(Number(btn.dataset.legIdx)));
+        });
+      }
+
+      const firstWithResults = legResults.find((r) => r.items.length > 0);
+      activateLeg(firstWithResults ? firstWithResults.idx : 0);
+    } catch (err) {
+      errorState.hidden = false;
+      errorState.textContent = `Impossibile completare la ricerca multi-destinazione: ${err.message}`;
+    } finally {
+      loadingState.hidden = true;
+      searchSubmitBtn.disabled = false;
+      if (multiSearchSubmitBtn) multiSearchSubmitBtn.disabled = false;
+    }
+    return;
+  }
+
+  const origin = extractIata(originInput.value, originInput.dataset.iata);
+  const destination = extractIata(destinationInput.value, destinationInput.dataset.iata);
+  const departureDate = departureDateInput.value;
+  const returnDate = tripType === 'roundtrip' ? returnDateInput.value : '';
 
   if (!origin || !destination || origin === destination) {
     alert('Seleziona aeroporti di partenza e destinazione validi e diversi tra loro.');
