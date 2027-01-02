@@ -10,8 +10,9 @@ import vm from 'node:vm';
 import { citiesOf, countryNamed, customCity, findCountries } from '../public/js/countries.js';
 import { createGround, estimate } from '../public/js/ground.js';
 import { createTranslator, pieces } from '../public/js/translate.js';
+import { tripCalendar } from '../public/js/calendar.js';
 import { googleFlightsUrl } from '../public/js/googleFlights.js';
-import { comparePrice, dropMessage, matches } from '../supabase/functions/price-watch/drops.js';
+import { comparePrice, dropMessage, followed, matches, matchesHotel } from '../supabase/functions/price-watch/drops.js';
 import { html } from '../public/js/ui/html.js';
 
 const ROM = { iata: 'ROM', city: 'Roma' };
@@ -23,6 +24,39 @@ const flight = (n, price, stops = 0) => ({ flightNumber: n, price, outbound: leg
 const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; };
 
 const tests = {
+  'filtri hotel, copia e calendario'() {
+    const hotels = [
+      { id: 'a', name: 'Ostello', price: 100, stars: 2, rating: 3.9 },
+      { id: 'b', name: 'Centrale', price: 200, stars: 4, rating: 4.6, breakfastIncluded: true },
+      { id: 'c', name: 'Grand', price: 400, stars: 5, rating: 4.4, freeCancellation: true }
+    ];
+    let t = T.applyResults(trip(), 'hotel', hotels, 1);
+    assert.equal(t.hotel.item.id, 'a');
+    for (const [f, ids] of [[{ stars: 4 }, 'bc'], [{ rating: 4.5 }, 'b'], [{ breakfast: true }, 'b'], [{ refund: true }, 'c'], [{ stars: 5, breakfast: true }, ''], [{}, 'abc']]) {
+      const filtered = { ...t, hotelFilters: f };
+      const list = T.eligible(filtered, 'hotel', hotels);
+      assert.equal(list.map((h) => h.id).join(''), ids);
+      assert.deepEqual(list, hotels.filter((h) => matchesHotel(f, h)), 'stesse regole sul server');
+      assert.equal(followed('hotel', { filters: watchJobs(filtered).hotel.filters }, hotels)?.id, ids[0]);
+      assert.equal(T.applyResults({ ...filtered, hotel: null }, 'hotel', hotels, 2).hotel.item?.id, ids[0]);
+    }
+    assert.equal(watchJobs(t).hotel.filters, null);
+    // Copia: stessa sostanza, nuova identità, nessun controllo automatico
+    t = T.applyResults({ ...t, watch: true, items: [{ id: 'i', title: 'Cena; fado', price: 30, per: 'person', day: 1 }] }, 'flight', [{ ...flight('AZ 1', 300), airlineName: 'ITA', outbound: { ...leg(), origin: 'ROM', destination: 'LIS', departureDate: dep } }], 1);
+    const copy = T.copyTrip(t, [t]);
+    assert.deepEqual([T.tripName(copy), copy.watch, copy.id !== t.id, T.costs(copy).total], ['Lisbona (versione 2)', false, true, T.costs(t).total]);
+    assert.equal(T.tripName(T.copyTrip(t, [t, copy])), 'Lisbona (versione 3)');
+    assert.ok(T.isValidTrip(copy));
+    // Calendario
+    const ics = tripCalendar(t, new Date('2027-01-01T10:00:00Z'));
+    const d = (iso) => iso.replaceAll('-', '');
+    assert.ok(ics.startsWith('BEGIN:VCALENDAR\r\n') && ics.endsWith('END:VCALENDAR\r\n'));
+    assert.equal(ics.match(/BEGIN:VEVENT/g).length, 4, 'andata, hotel, ritorno, cena');
+    assert.ok(ics.includes(`DTSTART:${d(dep)}T090000\r\nDTEND:${d(dep)}T120000`), 'volo con orario');
+    assert.ok(ics.includes(`DTSTART;VALUE=DATE:${d(dep)}\r\nDTEND;VALUE=DATE:${d(t.ret)}\r\nSUMMARY:Ostello (Lisbona)`));
+    assert.ok(ics.includes('SUMMARY:Volo Roma (ROM) → Lisbona (LIS)') && ics.includes('SUMMARY:Cena\\; fado'));
+    assert.ok(ics.split('\r\n').every((l) => l.length <= 61));
+  },
   async 'titoli in italiano'() {
     const calls = [];
     let reply = (q) => ({ responseStatus: 200, responseData: { translatedText: q.split('\n').map((l) => `it:${l}`).join('\n') } });

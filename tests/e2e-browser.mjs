@@ -260,7 +260,7 @@ const MOCK_SCRIPT = `
     const acts = (n, from) => Array.from({ length: n }, (_, i) => ({ id: 'p' + (from + i), title: 'Tour ' + (from + i), price: 10 }));
     const items = params.text === 'tanti' ? (params.page === 2 ? acts(5, 24) : acts(24, 0)) : {
       flights: [flight('AZ', 'ITA Airways', 300 + (day % 7) * 20, 0), flight('LH', '<b>Lufthansa</b>', 200 + (day % 7) * 20, 2)],
-      hotels: [{ id: 'h1', name: 'Casa Alfama', area: 'Alfama', rating: 8.9, totalPrice: 500 + mock.bump }, { id: 'h2', name: 'Hotel Baixa', area: 'Baixa', rating: 9.2, totalPrice: 700 }],
+      hotels: [{ id: 'h1', name: 'Casa Alfama', area: 'Alfama', stars: 3, rating: 4.4, totalPrice: 500 + mock.bump }, { id: 'h2', name: 'Hotel Baixa', area: 'Baixa', stars: 4, rating: 4.6, breakfastIncluded: true, totalPrice: 700 }],
       activities: [{ id: 'a1', title: 'Giro in tram 28', description: 'Hill tour.\\nAudio <b>guide</b>', price: 20, durationHours: 1.5 }, { id: 'a2', title: 'Oceanario', description: 'Sold out text', price: null }]
     }[action];
     return new Response(JSON.stringify({ ok: true, items }));
@@ -373,6 +373,17 @@ async function runBrowserE2ETests() {
     assert.equal(tracked.after, tracked.pinned - 60);
     assert.match(tracked.trend, /60/);
 
+    const hotelFilters = await step('filtri hotel', `
+      const before = total(), open = async () => { await tap('[data-do="open-hotel"]'); await wait(() => $('[data-opt]'), 'hotel'); await tap('.filters summary'); };
+      await open(); await tap('[data-seg="hstars"][data-val="4"]');
+      const shown = $$('[data-opt]').length, text = $('.filters summary .muted').textContent, fits = $('#sheet').scrollWidth <= innerWidth;
+      await tap('[data-close]'); await wait(() => total() === before + 230, 'hotel con 4 stelle'); await idle();
+      const name = $('[data-do="open-hotel"] .row-title').textContent;
+      await open(); await tap('[data-seg="hrefund"][data-val="true"]'); const none = /Nessun hotel con questi filtri/.test($('#sheet').innerText);
+      await tap('#noFilters'); await tap('[data-close]'); await wait(() => total() === before, 'senza filtri'); await idle();
+      return { shown, text, fits, name, none };`);
+    assert.deepEqual(hotelFilters, { shown: 1, text: '4 stelle o più', fits: true, name: 'Hotel Baixa', none: true });
+
     const costsUI = await step('attività, spese, budget, prenotazione', `
       const start = total();
       await tap('[data-do="add-item"]'); await wait(() => $('[data-add="a1"]'), 'attività');
@@ -419,6 +430,19 @@ async function runBrowserE2ETests() {
     assert.ok(Math.abs(costsUI.end - (costsUI.afterManual - 20)) <= 1);
     assert.equal(costsUI.italics, 0);
     assert.equal(costsUI.fits, true);
+
+    const extras = await step('calendario e copia', `
+      const blobs = [], make = URL.createObjectURL;
+      URL.createObjectURL = (b) => { blobs.push(b); return make.call(URL, b); };
+      await tap('[data-do="calendar"]'); await wait(() => blobs.length, 'calendario');
+      const ics = await blobs[0].text(); URL.createObjectURL = make;
+      const here = location.hash, before = total();
+      await tap('[data-do="copy-trip"]'); await wait(() => location.hash !== here && /versione 2/.test($('h1').innerText), 'copia');
+      const copy = { title: $('h1').innerText, total: total(), items: $$('[data-do="edit-item"]').length, fits: noOverflow() };
+      await tap('[data-do="delete-trip"]'); await wait(() => $('.home'), 'elenco'); const rows = $$('.trip-row').length;
+      location.hash = here; await wait(() => $('.trip'), 'ritorno al viaggio');
+      return { events: ics.match(/BEGIN:VEVENT/g).length, hotel: /SUMMARY:Casa Alfama/.test(ics), copy, same: copy.total === before, rows };`);
+    assert.deepEqual(extras, { events: 5, hotel: true, copy: { title: 'Lisbona (versione 2)', total: extras.copy.total, items: 2, fits: true }, same: true, rows: 1 });
 
     const regroup = await step('nuovo gruppo', `
       await tap('[data-do="edit-group"]'); await tap('[data-edit="new"]');

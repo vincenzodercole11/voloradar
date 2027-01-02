@@ -1,6 +1,6 @@
 import { html } from './html.js';
 import { openSheet } from './sheet.js';
-import { ICONS, filterText, legLines, rideText } from './views.js';
+import { ICONS, filterText, hotelFilterText, legLines, rideText } from './views.js';
 import { DAY_PARTS, estimate } from '../ground.js';
 import { googleFlightsUrl } from '../googleFlights.js';
 import { MONTHS, dateRange, dayMonth, euro, groupText, plural, weekday } from './format.js';
@@ -8,7 +8,7 @@ import { addDaysIso, getItalianHolidaysMap, getItalianRedDayInfo } from '../ital
 import { findAirports, searchName, stripAccents } from '../airports.js';
 import { findCountries } from '../countries.js';
 import {
-  HOURS, NO_FILTERS, currentQuote, daysBetween, eligible, filtersOf, fitNights, hasFilters, hotelKind, isOpenJaw, itemKey, legTo, moveNight, newId, nights, normalizeGroup,
+  HOURS, NO_FILTERS, NO_HOTEL_FILTERS, currentQuote, hasHotelFilters, hotelFiltersOf, daysBetween, eligible, filtersOf, fitNights, hasFilters, hotelKind, isOpenJaw, itemKey, legTo, moveNight, newId, nights, normalizeGroup,
   returnFrom, roomsFor, stay, stopsOf, todayIso, trend
 } from '../core/trip.js';
 
@@ -497,6 +497,22 @@ function filtersBox(trip, open) {
   </details>`;
 }
 
+function hotelFiltersBox(trip, open) {
+  const f = hotelFiltersOf(trip);
+  return html`<details class="filters" ${open ? html`open` : ''}>
+    <summary data-key="filters"><span>Filtri</span><span class="muted">${hasHotelFilters(trip) ? hotelFilterText(trip) : 'nessuno'}</span></summary>
+    <p class="field-label">Stelle</p>
+    ${segmented('hstars', 'Stelle', [['', 'Tutte'], [3, '3 o più'], [4, '4 o più'], [5, '5']], f.stars ?? '')}
+    <p class="field-label">Voto degli ospiti, su 5</p>
+    ${segmented('hrating', 'Voto degli ospiti', [['', 'Tutti'], [4, 'Da 4'], [4.5, 'Da 4,5']], f.rating ?? '')}
+    <p class="field-label">Colazione</p>
+    ${segmented('hbreakfast', 'Colazione', [['', 'Indifferente'], ['true', 'Inclusa']], f.breakfast ? 'true' : '')}
+    <p class="field-label">Cancellazione</p>
+    ${segmented('hrefund', 'Cancellazione', [['', 'Indifferente'], ['true', 'Gratuita']], f.refund ? 'true' : '')}
+    ${trip.route ? html`<p class="muted">I filtri valgono per gli hotel di tutte le città.</p>` : ''}
+  </details>`;
+}
+
 function historyChart(history, tr) {
   const prices = history.map((p) => p.price);
   const max = Math.max(...prices);
@@ -549,7 +565,7 @@ export function quoteSheet({ kind, getTrip, quotes, actions }) {
             ${isFlight
               ? html`${segmented('cabin', 'Classe', [['ECONOMY', 'Economy'], ['PREMIUM_ECONOMY', 'Premium'], ['BUSINESS', 'Business'], ['FIRST', 'First']], trip.cabin)}
                 ${filtersBox(trip, filtersOpen)}`
-              : stepper('rooms', 'Camere', '', roomsFor(trip), 1, 6)}
+              : html`${stepper('rooms', 'Camere', '', roomsFor(trip), 1, 6)}${hotelFiltersBox(trip, filtersOpen)}`}
             ${tr ? historyChart(q.history, tr) : ''}
             ${optionList(trip, q)}`}
         </div>
@@ -567,7 +583,12 @@ export function quoteSheet({ kind, getTrip, quotes, actions }) {
       on(el, '[data-seg="stops"]', 'click', (b) => filter({ stops: b.dataset.val === '' ? null : Number(b.dataset.val) }));
       on(el, '[data-seg^="night"]', 'click', (b) => filter({ [b.dataset.seg]: b.dataset.val === '' ? null : b.dataset.val === 'true' }));
       on(el, '#hours', 'change', (s) => filter({ hours: s.value ? Number(s.value) : null }));
-      on(el, '#noFilters', 'click', () => filter(NO_FILTERS));
+      const hotelFilter = (patch) => { actions.setHotelFilters(patch); sheet.draw(); };
+      on(el, '[data-seg="hstars"]', 'click', (b) => hotelFilter({ stars: Number(b.dataset.val) || null }));
+      on(el, '[data-seg="hrating"]', 'click', (b) => hotelFilter({ rating: Number(b.dataset.val) || null }));
+      on(el, '[data-seg="hbreakfast"]', 'click', (b) => hotelFilter({ breakfast: b.dataset.val ? true : null }));
+      on(el, '[data-seg="hrefund"]', 'click', (b) => hotelFilter({ refund: b.dataset.val ? true : null }));
+      on(el, '#noFilters', 'click', () => (isFlight ? filter(NO_FILTERS) : hotelFilter(NO_HOTEL_FILTERS)));
       on(el, '[data-step="rooms"]', 'click', (b) => { actions.update((t) => ({ ...t, rooms: roomsFor(t) + Number(b.dataset.by) })); changed(); });
       on(el, '[data-opt]', 'click', (b) => {
         const item = options.find((i) => itemKey(kind, i) === b.dataset.opt);
@@ -624,7 +645,7 @@ export function quoteSheet({ kind, getTrip, quotes, actions }) {
     const list = [...eligible(trip, kind, options)].sort((a, b) =>
       sort === 'duration' ? total(a) - total(b) : sort === 'rating' ? (b.rating || 0) - (a.rating || 0) : a.price - b.price);
     if (!list.length) return options.length
-      ? html`<p class="muted">Nessun volo con questi filtri.</p><button type="button" class="btn" id="noFilters">Togli i filtri</button>`
+      ? html`<p class="muted">Nessun ${isFlight ? 'volo' : 'hotel'} con questi filtri.</p><button type="button" class="btn" id="noFilters">Togli i filtri</button>`
       : html`<p class="muted">Nessuna offerta per queste date.</p>`;
     const chosen = q?.item && itemKey(kind, q.item);
     const second = isFlight ? ['duration', 'Durata'] : options.some((o) => o.rating) ? ['rating', 'Voto'] : null;
@@ -640,7 +661,7 @@ export function quoteSheet({ kind, getTrip, quotes, actions }) {
             <span class="row-title">${isFlight ? i.airlineName : i.name}</span><span class="row-price">${euro(i.price)}</span>
             ${isFlight
               ? html`<span class="muted row-sub">${legLines(i.outbound, trip.dep)}</span>${i.inbound ? html`<span class="muted row-sub">${legLines(i.inbound, trip.ret)}</span>` : ''}`
-              : html`<span class="muted row-sub">${[i.rating && `voto ${String(i.rating).replace('.', ',')}`, i.area, i.breakfastIncluded && 'colazione', i.freeCancellation && 'cancellazione gratuita'].filter(Boolean).join(' · ')}</span>`}
+              : html`<span class="muted row-sub">${[i.stars && `${i.stars} stelle`, i.rating && `voto ${String(i.rating).replace('.', ',')}`, i.area, i.breakfastIncluded && 'colazione inclusa', i.freeCancellation && 'cancellazione gratuita', i.payAtHotel && 'paghi in hotel'].filter(Boolean).join(' · ')}</span>`}
           </button></li>`;
         })}
       </ul>`;

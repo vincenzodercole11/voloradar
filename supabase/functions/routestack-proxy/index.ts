@@ -323,6 +323,25 @@ async function handleFlights(token: string, params: any) {
   return pickOffers(offers);
 }
 
+// Hundreds of hotels come back, sorted by price. Keep the cheapest ones, plus the cheapest
+// for every combination of the app's filters (stars, guest rating, breakfast, free cancellation).
+function pickHotels(hotels: any[]) {
+  const keep = new Set<any>(hotels.slice(0, 60));
+  for (const stars of [0, 3, 4, 5]) {
+    for (const rating of [0, 4, 4.5]) {
+      for (const breakfast of [false, true]) {
+        for (const refund of [false, true]) {
+          hotels.filter((h) =>
+            (h.stars || 0) >= stars && (h.rating || 0) >= rating &&
+            (!breakfast || h.breakfastIncluded) && (!refund || h.freeCancellation)
+          ).slice(0, 5).forEach((h) => keep.add(h));
+        }
+      }
+    }
+  }
+  return hotels.filter((h) => keep.has(h));
+}
+
 async function handleHotels(token: string, params: any) {
   const { cityName, cityCode, checkIn, checkOut, guests = 2, children = 0, rooms = 1, childrenAges = [] } = params;
   const query = cityName || cityCode;
@@ -350,45 +369,43 @@ async function handleHotels(token: string, params: any) {
       : [],
   }));
 
-  const hotelRes = await rsPost(
-    "/mcp/hotel/search-hotels",
-    token,
-    {
-      destinationId,
-      checkIn,
-      checkOut,
-      roomCount,
-      rooms: roomsPayload,
-      lat,
-      long,
-      currency: "USD",
-      limit: 50,
-    },
-    "USD",
-  );
+  const search = { destinationId, checkIn, checkOut, roomCount, rooms: roomsPayload, lat, long, currency: "USD", limit: 50 };
+  const pageOf = (r: any): any[] => {
+    const rows = Array.isArray(r?.result?.result) ? r.result.result : r?.result?.hotels || r?.hotels || [];
+    return Array.isArray(rows) ? rows : [];
+  };
+  const t0 = Date.now();
+  let hotelRes = await rsPost("/mcp/hotel/search-hotels", token, search, "USD");
+  const list = pageOf(hotelRes);
+  // The first page holds only some of the hotels, and not always the same ones: read a few more,
+  // otherwise "the cheapest" changes from one search to the next
+  for (let page = 1; page < 5 && hotelRes?.result?.nextResultsKey && Date.now() - t0 < 18_000; page++) {
+    const { correlationId, token: listing, nextResultsKey } = hotelRes.result;
+    try {
+      hotelRes = await rsPost("/mcp/hotel/search-hotels", token, { ...search, correlationId, token: listing, nextResultsKey }, "USD");
+    } catch (err) {
+      console.warn(`hotel page ${page + 1} failed:`, err instanceof Error ? err.message : err);
+      break;
+    }
+    const more = pageOf(hotelRes);
+    if (!more.length) break;
+    list.push(...more);
+  }
 
   const nights = Math.max(
     1,
     Math.round((new Date(checkOut).getTime() - new Date(checkIn).getTime()) / (1000 * 60 * 60 * 24)) || 1,
   );
-  const rawHotels = Array.isArray(hotelRes?.result?.result)
-    ? hotelRes.result.result
-    : hotelRes?.result?.hotels || hotelRes?.hotels || [];
-  const list = Array.isArray(rawHotels) ? rawHotels : [];
-
-  const hotels = list.slice(0, 50).map((h: any, idx: number) => {
+  const hotels = list.map((h: any, idx: number) => {
     const totalUsd = Number(h.ourprice ?? h.totalRate ?? h.price ?? h.minPrice ?? 0);
     const totalPrice = Math.round(totalUsd * USD_TO_EUR);
     const pricePerNight = Math.max(1, Math.round(totalPrice / nights));
     const ratingRaw = Number(h.reviews?.rating ?? h.rating ?? NaN);
     const stars = Math.min(5, Math.round(Number(h.starRating ?? h.stars ?? 0))) || null;
     const facilities = Array.isArray(h.facilities) ? h.facilities.map((f: any) => f?.name).filter(Boolean) : [];
-    const freeCancel = Boolean(h.freeCancellation ?? h.refundable);
-    const breakfast = Boolean(
-      h.breakfastIncluded ||
-        facilities.some((f: string) => f.toLowerCase().includes("breakfast")) ||
-        String(h.boardType || "").toLowerCase().includes("breakfast"),
-    );
+    // The facilities list also has "Breakfast available (surcharge)": only the rate options say what is included
+    const freeCancel = Boolean(h.options?.freeCancellation);
+    const breakfast = Boolean(h.options?.freeBreakfast || h.options?.halfBoard || h.options?.fullBoard);
 
     return {
       id: String(h.hotelId || h.id || `rs-hotel-${idx}`),
@@ -410,15 +427,18 @@ async function handleHotels(token: string, params: any) {
       nights,
       breakfastIncluded: breakfast,
       freeCancellation: freeCancel,
-      distanceKm: Number(h.distanceKm ?? 0) || null,
+      distanceKm: Number(h.distancekm ?? h.distanceKm ?? 0) || null,
+      payAtHotel: Boolean(h.payAtHotel),
       amenities: facilities.slice(0, 3),
     };
-  }).filter((h: any) => h.totalPrice > 0);
+  }).filter((h: any) => h.totalPrice > 0).sort((a: any, b: any) => a.totalPrice - b.totalPrice);
+  const seen = new Set<string>();
+  const unique = hotels.filter((h: any) => !seen.has(h.id) && Boolean(seen.add(h.id)));
   // Results can include nearby cities (Osaka for Nara): prefer the requested one
   const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const city = plain(String(query).split(",")[0].trim());
-  const inCity = hotels.filter((h: any) => plain(h.area).includes(city));
-  return inCity.length >= 3 ? inCity : hotels;
+  const inCity = unique.filter((h: any) => plain(h.area).includes(city));
+  return pickHotels(inCity.length >= 3 ? inCity : unique);
 }
 
 // "1.5 Hours", "2 Hours 30 Minutes", "45 Minutes", "3 Days"

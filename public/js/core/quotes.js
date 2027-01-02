@@ -1,6 +1,6 @@
 // Ricerche prezzi: cache, richieste in corso e applicazione dei risultati al viaggio giusto.
 import {
-  applyResults, candidateDates, currentQuote, filtersOf, flightSig, hotelKind, hotelKinds, isOpenJaw, itemKey, kindsOf, needsRefresh, nights,
+  applyResults, candidateDates, currentQuote, filtersOf, flightSig, hasHotelFilters, hotelFiltersOf, hotelKind, hotelKinds, isOpenJaw, itemKey, kindsOf, needsRefresh, nights,
   returnFrom, roomsFor, scanRows, scanSig, sigOf, stay, stopsOf, todayIso, tripName, withScanRow
 } from './trip.js';
 import { searchName } from '../airports.js';
@@ -43,7 +43,7 @@ export function watchJobs(trip) {
     return {
       action, params, sig: sigOf(trip, kind),
       pin: q?.mode === 'pin' ? itemKey(kind, q.item) : null,
-      filters: kind === 'flight' ? filtersOf(trip) : null,
+      filters: kind === 'flight' ? filtersOf(trip) : hasHotelFilters(trip) ? hotelFiltersOf(trip) : null,
       city: kind === 'flight' ? trip.destination.city : stay(trip, kind).stop.city,
       price: q?.item?.price ?? null, // ultimo prezzo visto nell'app: l'avviso parte da qui
       at: q?.checkedAt ?? null

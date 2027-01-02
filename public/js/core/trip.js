@@ -95,7 +95,14 @@ export function moveNight(stops, i, by) {
   return stops.map((s, n) => (n === i ? { ...s, nights: s.nights + by } : n === other ? { ...s, nights: s.nights - by } : s));
 }
 export const stopsOf = (t) => (t.route ? fitNights(t.route.stops, nights(t)) : [{ ...t.destination, nights: nights(t) }]);
-export function tripName(t) {
+// Le copie di un viaggio si distinguono dal numero di versione
+export const tripName = (t) => (t.variant ? `${baseName(t)} (versione ${t.variant})` : baseName(t));
+export function copyTrip(trip, all, now = Date.now()) {
+  const versions = all.filter((t) => baseName(t) === baseName(trip)).map((t) => t.variant || 1);
+  // Il controllo giornaliero non si copia: si attiva sulla versione che interessa
+  return { ...structuredClone(trip), id: newId(), createdAt: now, updatedAt: now, watch: false, variant: Math.max(1, ...versions) + 1 };
+}
+function baseName(t) {
   if (!t.route) return t.destination.city;
   const { stops } = t.route;
   if (stops.length === 1) return stops[0].city;
@@ -279,8 +286,20 @@ export const itemKey = (kind, item) =>
     ? [item.flightNumber, item.outbound?.departureTime, item.inbound?.departureTime].join('|')
     : String(item.id || item.name);
 
-export const eligible = (trip, kind, items) =>
-  kind === 'flight' && hasFilters(trip) ? items.filter((i) => passes(filtersOf(trip), summary(i))) : items;
+// Filtri sugli alberghi: valgono per tutte le tappe
+export const NO_HOTEL_FILTERS = { stars: null, rating: null, breakfast: null, refund: null };
+export const hotelFiltersOf = (t) => ({ ...NO_HOTEL_FILTERS, ...t.hotelFilters });
+export const hasHotelFilters = (t) => Object.values(hotelFiltersOf(t)).some((v) => v !== null);
+export const passesHotel = (f, h) =>
+  (f.stars === null || (h.stars || 0) >= f.stars) &&
+  (f.rating === null || (h.rating || 0) >= f.rating) &&
+  (!f.breakfast || Boolean(h.breakfastIncluded)) &&
+  (!f.refund || Boolean(h.freeCancellation));
+
+export function eligible(trip, kind, items) {
+  if (kind === 'flight') return hasFilters(trip) ? items.filter((i) => passes(filtersOf(trip), summary(i))) : items;
+  return hasHotelFilters(trip) ? items.filter((i) => passesHotel(hotelFiltersOf(trip), i)) : items;
+}
 
 const addPoint = (history, price, at) => [...history, { at, price }].slice(-MAX_HISTORY);
 

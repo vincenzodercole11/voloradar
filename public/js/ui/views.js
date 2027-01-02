@@ -2,7 +2,7 @@
 import { html } from './html.js';
 import { ago, dateRange, dayMonth, duration, euro, groupText, plural, weekday } from './format.js';
 import {
-  candidateDates, costs, currentQuote, daysBetween, filtersOf, hasFilters, headcount, hotelKinds, itemTotal, kindsOf, nights, returnFrom, isOpenJaw,
+  candidateDates, costs, currentQuote, daysBetween, filtersOf, hasFilters, hasHotelFilters, headcount, hotelFiltersOf, hotelKinds, itemTotal, kindsOf, nights, returnFrom, isOpenJaw,
   legTo, lateDays, rowPrice, scanRows, shorterFlight, stay, stopsOf, todayIso, trend, tripName
 } from '../core/trip.js';
 import { addDaysIso, getItalianRedDayInfo } from '../italianCalendar.js';
@@ -122,7 +122,9 @@ export function tripView({ trip, user, quotes, push }) {
         </section>`}
         ${program(trip)}
         <div class="trip-actions">
-          <button type="button" class="btn" data-do="share" data-key="share">Condividi il viaggio</button>
+          <button type="button" class="btn" data-do="share" data-key="share">Condividi</button>
+          <button type="button" class="btn" data-do="calendar" data-key="calendar">Calendario</button>
+          <button type="button" class="btn" data-do="copy-trip" data-key="copy">Duplica</button>
           <button type="button" class="link danger" data-do="delete-trip" data-key="delete">Elimina viaggio</button>
         </div>
       </div>
@@ -235,6 +237,17 @@ export function filterText(trip) {
   ].filter(Boolean).join(', ');
 }
 
+// Es. "4 stelle o più, voto da 4,5, colazione inclusa"
+export function hotelFilterText(trip) {
+  const f = hotelFiltersOf(trip);
+  return [
+    f.stars !== null && (f.stars === 5 ? '5 stelle' : `${f.stars} stelle o più`),
+    f.rating !== null && `voto da ${String(f.rating).replace('.', ',')}`,
+    f.breakfast && 'colazione inclusa',
+    f.refund && 'cancellazione gratuita'
+  ].filter(Boolean).join(', ');
+}
+
 export const stopsText = (leg) =>
   leg.stops ? `${plural(leg.stops, 'scalo', 'scali')}${leg.layovers?.length ? ` (${leg.layovers.join(', ')})` : ''}` : 'diretto';
 const plusDays = (leg) => (leg.departureDate && leg.arrivalDate ? daysBetween(leg.departureDate, leg.arrivalDate) : Number(Boolean(leg.nextDay)));
@@ -242,7 +255,7 @@ export const legText = (leg) =>
   [`${leg.departureTime}–${leg.arrivalTime}${plusDays(leg) ? ` +${plusDays(leg)}` : ''}`, leg.durationMinutes && duration(leg.durationMinutes), stopsText(leg), leg.overnight && 'di notte']
     .filter(Boolean).join(' · ');
 
-const airportName = (iata) => {
+export const airportName = (iata) => {
   const p = placeFrom(iata);
   return p ? `${p.city.split(/[/(]/)[0].trim()} (${iata})` : iata;
 };
@@ -273,7 +286,7 @@ function quoteRow(trip, kind, quotes, past) {
     price = euro(item.price);
   } else if (state === 'loading') sub = 'Cerco le offerte';
   else if (state === 'error') sub = 'Ricerca non riuscita: tocca per riprovare o inserire il prezzo';
-  else if (q) sub = isFlight && hasFilters(trip) ? 'Nessun volo con questi filtri' : 'Nessuna offerta per queste date';
+  else if (q) sub = isFlight && hasFilters(trip) ? 'Nessun volo con questi filtri' : !isFlight && hasHotelFilters(trip) ? 'Nessun hotel con questi filtri' : 'Nessuna offerta per queste date';
   else if (past) sub = 'Nessun prezzo registrato';
 
   const tag = q?.booked ? 'Prenotato' : q?.missing ? 'Non più in offerta' : q?.mode === 'auto' && item ? 'Il più economico' : q?.mode === 'pin' ? 'Scelto da te' : '';
@@ -291,7 +304,7 @@ function quoteRow(trip, kind, quotes, past) {
     ${late ? html`<p class="muted note">${late > 1 ? `Le prime ${late} notti le passate` : 'La prima notte la passate'} in viaggio: hotel cercato dal ${dayMonth(stay(trip, kind).checkIn)}.</p>` : ''}`;
 }
 
-const MODE_TEXT = { train: 'Treno', bus: 'Bus', car: 'Auto', flight: 'Volo' };
+export const MODE_TEXT = { train: 'Treno', bus: 'Bus', car: 'Auto', flight: 'Volo' };
 // Volo, poi per ogni tappa: come ci si arriva e dove si dorme
 function itinerary(trip, quotes, past) {
   const stops = stopsOf(trip);

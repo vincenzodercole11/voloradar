@@ -7,13 +7,14 @@ import { createStore } from './core/store.js';
 import { createQuotes } from './core/quotes.js';
 import { createSync } from './core/sync.js';
 import {
-  applyResults, bookItem, createTrip, currentQuote, filtersOf, minNights, nights, normalizeGroup, pinItem, setDates, setDestination, setLeg, setRoute,
+  applyResults, bookItem, copyTrip, createTrip, currentQuote, filtersOf, hotelFiltersOf, hotelKinds, minNights, nights, normalizeGroup, pinItem, setDates, setDestination, setLeg, setRoute,
   shiftDeparture, stopsOf, tripName
 } from './core/trip.js';
 import { addDaysIso } from './italianCalendar.js';
 import * as cloud from './supabaseClient.js';
 import { disablePush, enablePush, pushStatus } from './push.js';
 import { createTranslator } from './translate.js';
+import { tripCalendar } from './calendar.js';
 import { homeView, tripView, tripText } from './ui/views.js';
 import {
   accountSheet, addItemSheet, budgetSheet, citiesSheet, datesSheet, editItemSheet, groupSheet, legSheet, mergeStops, placeSheet, quoteSheet, routeSheet
@@ -99,6 +100,11 @@ const tripActions = {
     const next = { ...t, filters: { ...filtersOf(t), ...patch } };
     // Il "più economico" cambia con il filtro: va ricalcolato dalla ricerca
     return currentQuote(t, 'flight')?.mode === 'auto' ? { ...next, flight: null } : next;
+  }),
+  setHotelFilters: (patch) => change((t) => {
+    const next = { ...t, hotelFilters: { ...hotelFiltersOf(t), ...patch } };
+    for (const k of hotelKinds(t)) if (currentQuote(t, k)?.mode === 'auto') next[k] = null;
+    return next;
   }),
   pin: (kind, item) => change((t) => pinItem(t, kind, item)),
   followCheapest: (kind, items) => change((t) =>
@@ -265,6 +271,22 @@ const actions = {
     } catch (err) {
       if (err?.name !== 'AbortError') toast('Non riesco a condividere il riepilogo.');
     }
+  },
+  calendar() {
+    const trip = tripNow();
+    const url = URL.createObjectURL(new Blob([tripCalendar(trip)], { type: 'text/calendar' }));
+    const name = tripName(trip).toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const a = Object.assign(document.createElement('a'), { href: url, download: `ourtrip-${name}.ics` });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    toast('Calendario scaricato: aprilo per aggiungere gli eventi.');
+  },
+  'copy-trip'() {
+    const copy = store.add(copyTrip(tripNow(), store.list()));
+    location.hash = `#/t/${copy.id}`;
+    toast(`Copia creata: ${tripName(copy)}.`);
   },
   'delete-trip'() {
     const trip = store.remove(currentId());

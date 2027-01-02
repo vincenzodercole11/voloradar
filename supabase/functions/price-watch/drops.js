@@ -18,11 +18,21 @@ export function matches(filters, i) {
     (!on(f.nightBack) || !i.inbound || isNight(i.inbound) === f.nightBack);
 }
 
+// Same rules as passesHotel() in public/js/core/trip.js
+export function matchesHotel(filters, h) {
+  const f = filters || {};
+  const on = (v) => v !== null && v !== undefined;
+  return (!on(f.stars) || (h.stars || 0) >= f.stars) &&
+    (!on(f.rating) || (h.rating || 0) >= f.rating) &&
+    (!f.breakfast || Boolean(h.breakfastIncluded)) &&
+    (!f.refund || Boolean(h.freeCancellation));
+}
+
 // The offer the app shows for this trip: the chosen one, or the cheapest that passes the filters.
 // "items" is sorted by price.
 export function followed(kind, job, items) {
   if (job.pin) return items.find((i) => keyOf(kind, i) === job.pin) || null;
-  return (kind === "flight" ? items.find((i) => matches(job.filters || (job.direct && { stops: 0 }), i)) : items[0]) || null;
+  return (kind === "flight" ? items.find((i) => matches(job.filters || (job.direct && { stops: 0 }), i)) : items.find((i) => matchesHotel(job.filters, i))) || null;
 }
 
 // "ref" is the price to beat: the last one notified or seen in the app, raised when prices go up,
