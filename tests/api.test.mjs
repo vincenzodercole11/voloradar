@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { findAirports, extractIata } from '../public/js/airports.js';
+import { AIRPORTS, findAirports, extractIata } from '../public/js/airports.js';
 import {
   searchFlightsLocal,
   searchHotelsLocal,
@@ -7,10 +7,18 @@ import {
 } from '../public/js/travelEngine.js';
 
 async function runTests() {
-  // 1. Airport search & IATA extraction
+  // 1. Worldwide airport catalog (4000+ IATA airports), Bora Bora, accent-insensitive search & IATA extraction
+  assert.ok(AIRPORTS.length >= 4000, `Expected 4000+ worldwide airports, got ${AIRPORTS.length}`);
   const romeMatches = findAirports('Roma');
   assert.ok(romeMatches.some((a) => a.iata === 'FCO'), 'Should find FCO for Roma');
+  const boraMatches = findAirports('bora bora');
+  assert.equal(boraMatches[0]?.iata, 'BOB', 'Searching "bora bora" must return Bora Bora (BOB) first');
+  const maleMatches = findAirports('male');
+  assert.ok(maleMatches.some((a) => a.iata === 'MLE'), 'Accent-insensitive search "male" must match Malé (MLE)');
+  const ushuaiaMatches = findAirports('ushuaia');
+  assert.ok(ushuaiaMatches.some((a) => a.iata === 'USH'), 'Worldwide catalog must include Ushuaia (USH)');
   assert.equal(extractIata('Roma (FCO)', ''), 'FCO');
+  assert.equal(extractIata('Bora Bora (BOB)', ''), 'BOB');
   assert.equal(extractIata('Londra', 'LHR'), 'LHR');
 
   // 2. Client-side Flight search (round-trip + children)

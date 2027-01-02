@@ -298,14 +298,16 @@ export async function runBrowserE2ETests() {
     assert.equal(initialUI.resultsHidden, true, 'Results section must be completely hidden before search');
     assert.equal(initialUI.noOverflow, true, 'Mobile 360px viewport must have zero horizontal overflow');
 
-    // 2. Progressive evolution: picking a destination automatically reveals the Italian calendar, and trip modes evolve CTA
+    // 2. Progressive evolution: picking Bora Bora (BOB) automatically reveals the Italian calendar, and trip modes evolve CTA
     const progressiveState = await cdp.evaluate(`(() => {
       const destInput = document.getElementById('destinationInput');
       destInput.focus();
-      destInput.value = 'Tokyo';
+      destInput.value = 'bora bora';
       destInput.dispatchEvent(new Event('input', { bubbles: true }));
       const firstSuggestion = document.querySelector('#destinationSuggestions .suggestion-item');
       firstSuggestion.click();
+      const pickedIata = destInput.dataset.iata;
+      const pickedLabel = destInput.value;
       const calOpenedOnDest = !document.getElementById('inlineCalendarPanel').hidden;
 
       // Switch to oneway
@@ -322,8 +324,10 @@ export async function runBrowserE2ETests() {
       const multiCount = document.querySelectorAll('#multiCityLegsList .multi-leg-row').length;
       const multiCta = document.getElementById('searchSubmitBtn').textContent.trim();
 
-      return { calOpenedOnDest, onewayCta, multiCount, multiCta };
+      return { pickedIata, pickedLabel, calOpenedOnDest, onewayCta, multiCount, multiCta };
     })()`);
+    assert.equal(progressiveState.pickedIata, 'BOB', 'Typing "bora bora" must select BOB');
+    assert.equal(progressiveState.pickedLabel, 'Bora Bora (BOB)');
     assert.equal(progressiveState.calOpenedOnDest, true, 'Selecting destination should evolve form to open Italian calendar');
     assert.equal(progressiveState.onewayCta, 'Cerca voli solo andata');
     assert.equal(progressiveState.multiCount, 3, 'Clicking + Aggiungi tappa should render 3 legs');

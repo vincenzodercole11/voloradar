@@ -1,5 +1,5 @@
-import { findAirports, extractIata } from './airports.js?v=20270102s';
-import { searchFlightsWithFallback } from './travelEngine.js?v=20270102s';
+import { findAirports, extractIata } from './airports.js?v=20270102t';
+import { searchFlightsWithFallback } from './travelEngine.js?v=20270102t';
 import {
   initSupabase,
   getSupabaseStatus,
@@ -10,8 +10,8 @@ import {
   signOutUser,
   fetchTravelerProfile,
   saveTravelerProfile
-} from './supabaseClient.js?v=20270102s';
-import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102s';
+} from './supabaseClient.js?v=20270102t';
+import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102t';
 
 const PROFILE_STORAGE_KEY = 'voloradar_traveler_profile_v1';
 
@@ -1272,7 +1272,7 @@ signOutBtn.addEventListener('click', async () => {
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
-      .register('./sw.js?v=20270102s')
+      .register('./sw.js?v=20270102t')
       .then((reg) => reg.update().catch(() => {}))
       .catch(() => {});
   });
