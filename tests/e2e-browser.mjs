@@ -238,6 +238,7 @@ const MOCK_SCRIPT = `
   const realFetch = window.fetch;
   window.fetch = async (url, opts) => {
     if (String(url).includes('price-watch')) return new Response('{"publicKey":"BAAB"}');
+    if (String(url).includes('mymemory')) return new Response(JSON.stringify({ responseStatus: 200, responseData: { translatedText: new URL(url).searchParams.get('q').split('\\n').map((l) => 'IT ' + l).join('\\n') } }));
     if (String(url).includes('api.transitous.org')) {
       const u = new URL(url), q = u.searchParams;
       mock.ground.push(Object.fromEntries(q));
@@ -373,7 +374,7 @@ async function runBrowserE2ETests() {
     const costsUI = await step('attività, spese, budget, prenotazione', `
       const start = total();
       await tap('[data-do="add-item"]'); await wait(() => $('[data-add="a1"]'), 'attività');
-      type('#actText', 'tram'); $('#actSearch').requestSubmit(); await wait(() => __mock.calls.at(-1).params.text === 'tram' && $('[data-add="a1"]'), 'ricerca attività');
+      type('#actText', 'tram'); $('#actSearch').requestSubmit(); await wait(() => __mock.calls.at(-1).params.text === 'tram' && /IT Giro in tram 28/.test($('#sheet').innerText), 'ricerca attività tradotta');
       const links = $$('#sheet a').map((a) => a.hostname), actFits = $('#sheet').scrollWidth <= innerWidth;
       $('#actDay').value = '1'; $('#actDay').dispatchEvent(new Event('change', { bubbles: true }));
       await tap('[data-add="a1"]');
@@ -393,7 +394,7 @@ async function runBrowserE2ETests() {
       await tap('[data-do="share"]'); await wait(() => shared, 'condivisione');
       const parts = $$('.breakdown dt').map((d) => d.textContent);
       return { shared, parts, links, actFits, start, afterActivity, afterManual, error, budget, hotelTag, hotelCalls, end: total(), italics: $$('.row i').length, fits: noOverflow() };`);
-    assert.match(costsUI.shared, /^Lisbona, .*\n2 adulti\n\nVolo [\s\S]*Casa Alfama[\s\S]*Giro in tram 28[\s\S]*Totale/);
+    assert.match(costsUI.shared, /^Lisbona, .*\n2 adulti\n\nVolo [\s\S]*Casa Alfama[\s\S]*IT Giro in tram 28[\s\S]*Totale/);
     assert.deepEqual(costsUI.parts, ['Volo', 'Hotel', 'Attività']);
     assert.deepEqual([costsUI.links, costsUI.actFits], [['www.getyourguide.com', 'www.viator.com'], true]);
     assert.equal(costsUI.afterActivity, costsUI.start + 40, '20 € a persona per 2');

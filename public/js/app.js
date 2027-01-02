@@ -13,6 +13,7 @@ import {
 import { addDaysIso } from './italianCalendar.js';
 import * as cloud from './supabaseClient.js';
 import { disablePush, enablePush, pushStatus } from './push.js';
+import { createTranslator } from './translate.js';
 import { homeView, tripView, tripText } from './ui/views.js';
 import {
   accountSheet, addItemSheet, budgetSheet, citiesSheet, datesSheet, editItemSheet, groupSheet, legSheet, mergeStops, placeSheet, quoteSheet, routeSheet
@@ -29,6 +30,7 @@ let push = 'unsupported';
 const store = createStore(localStorage);
 const quotes = createQuotes({ store, search, onChange: requestRender });
 const ground = createGround();
+const translator = createTranslator();
 const sync = createSync({
   store,
   cloud,
@@ -250,7 +252,7 @@ const actions = {
   }),
   'open-flight': () => openQuote('flight'),
   'open-hotel': (kind) => openQuote(kind || 'hotel'),
-  'add-item': () => addItemSheet({ getTrip: tripNow, quotes, actions: tripActions }),
+  'add-item': () => addItemSheet({ getTrip: tripNow, quotes, translator, actions: tripActions }),
   'edit-item': (id) => editItemSheet({ getTrip: tripNow, id, actions: tripActions }),
   shorter: (hours) => tripActions.setFilters({ hours: Number(hours) }),
   async share() {

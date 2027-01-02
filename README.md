@@ -34,4 +34,4 @@ npm run test:e2e    # percorso completo in Chrome, con API simulate
 ```
 
 ## Licenza
-Codice con licenza [MIT](LICENSE). Orari di treni e bus da [Transitous](https://transitous.org/sources/) (uso non commerciale), aeroporti da OurAirports (pubblico dominio).
+Codice con licenza [MIT](LICENSE). Orari di treni e bus da [Transitous](https://transitous.org/sources/) (uso non commerciale), traduzioni da [MyMemory](https://mymemory.translated.net/), aeroporti da OurAirports (pubblico dominio).

@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { citiesOf, countryNamed, customCity, findCountries } from '../public/js/countries.js';
 import { createGround, estimate } from '../public/js/ground.js';
+import { createTranslator } from '../public/js/translate.js';
 import { googleFlightsUrl } from '../public/js/googleFlights.js';
 import { comparePrice, dropMessage, matches } from '../supabase/functions/price-watch/drops.js';
 import { html } from '../public/js/ui/html.js';
@@ -22,6 +23,25 @@ const flight = (n, price, stops = 0) => ({ flightNumber: n, price, outbound: leg
 const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; };
 
 const tests = {
+  async 'titoli in italiano'() {
+    const calls = [];
+    let reply = (q) => ({ responseStatus: 200, responseData: { translatedText: q.split('\n').map((l) => `it:${l}`).join('\n') } });
+    const fetcher = async (url) => { const q = new URL(url).searchParams.get('q'); calls.push(q); return new Response(JSON.stringify(reply(q))); };
+    const storage = memory();
+    const t = createTranslator({ storage, fetcher });
+    const titles = Array.from({ length: 12 }, (_, i) => `Tour ${i} ${'x'.repeat(60)}`);
+    await t.load(titles);
+    assert.equal(t.text(titles[11]), `it:${titles[11]}`);
+    assert.ok(calls.length === 2 && calls.every((q) => q.length <= 450));
+    await createTranslator({ storage, fetcher }).load(titles);
+    assert.equal(calls.length, 2, 'già tradotti: nessuna richiesta');
+    reply = () => ({ responseStatus: 200, responseData: { translatedText: 'una riga sola' } });
+    await t.load(['A', 'B']);
+    assert.equal(t.text('A'), 'A', 'righe che non tornano: resta l’inglese');
+    reply = () => ({ responseStatus: 429, responseData: { translatedText: 'MYMEMORY WARNING' } });
+    await t.load(['C']); await t.load(['D']);
+    assert.deepEqual([t.text('C'), calls.length], ['C', 4], 'limite finito: pausa');
+  },
   'catalogo aeroporti'() {
     assert.ok(AIRPORTS.length >= 4000);
     assert.equal(findAirports('bora bora')[0].iata, 'BOB');

@@ -703,13 +703,14 @@ const ACTIVITY_SITES = [
 ];
 const hoursText = (h) => h && (h < 1 ? `${Math.round(h * 60)} min` : h >= 24 ? plural(Math.round(h / 24), 'giorno', 'giorni') : h === 1 ? '1 ora' : `${String(Math.round(h * 10) / 10).replace('.', ',')} ore`);
 
-export function addItemSheet({ getTrip, quotes, actions }) {
+export function addItemSheet({ getTrip, quotes, translator, actions }) {
   let tab = 'find';
   let found = null;
   let failed = false;
   let index = 0;
   let text = '';
   let day = '';
+  let root = null;
   const stops = stopsOf(getTrip());
   const load = async () => {
     const asked = `${index}|${text}`;
@@ -720,6 +721,13 @@ export function addItemSheet({ getTrip, quotes, actions }) {
     found = res;
     failed = !res;
     if (tab === 'find') sheet.draw();
+    translator.load((found || []).map((a) => a.title), () => {
+      // Solo i titoli: un ridisegno completo cancellerebbe ciò che si sta scrivendo
+      root?.querySelectorAll('[data-title]').forEach((el) => {
+        const a = (found || []).find((x) => String(x.id) === el.dataset.title);
+        if (a) el.textContent = translator.text(a.title);
+      });
+    });
   };
   // I giorni passati in quella città, contati dalla partenza
   const daysHere = (trip) => {
@@ -735,10 +743,10 @@ export function addItemSheet({ getTrip, quotes, actions }) {
       const added = trip.items.some((i) => i.ref === String(a.id));
       return html`<li class="activity">
         ${/^https:/.test(a.image || '') ? html`<img src="${a.image}" alt="" loading="lazy" referrerpolicy="no-referrer" width="72" height="72" />` : html`<span class="no-image"></span>`}
-        <div><span class="row-title">${a.title}</span>
+        <div><span class="row-title" data-title="${a.id}">${translator.text(a.title)}</span>
           <span class="muted row-sub">${[hoursText(a.durationHours), a.rating && `★ ${String(a.rating).replace('.', ',')}${a.reviews ? ` (${a.reviews.toLocaleString('it-IT')})` : ''}`, a.freeCancellation && 'cancellazione gratuita'].filter(Boolean).join(' · ')}</span>
           <span class="activity-foot"><span>${a.price ? html`<b>da ${euro(a.price)}</b> <span class="muted">a persona</span>` : html`<span class="muted">prezzo da verificare</span>`}</span>
-          <button type="button" class="link" data-add="${a.id}" data-key="add-${a.id}" aria-label="${added ? 'Togli' : 'Aggiungi'} ${a.title}">${added ? 'Togli' : 'Aggiungi'}</button></span></div></li>`;
+          <button type="button" class="link" data-add="${a.id}" data-key="add-${a.id}" aria-label="${added ? 'Togli' : 'Aggiungi'} ${translator.text(a.title)}">${added ? 'Togli' : 'Aggiungi'}</button></span></div></li>`;
     })}</ul>`;
   };
   const finder = (trip) => {
@@ -753,7 +761,7 @@ export function addItemSheet({ getTrip, quotes, actions }) {
       <select class="input" id="actDay" data-key="actDay"><option value="">Decido dopo</option>
         ${daysHere(trip).map((d) => html`<option value="${d}" ${String(d) === day ? html`selected` : ''}>${weekday(addDaysIso(trip.dep, d))} ${dayMonth(addDaysIso(trip.dep, d))}</option>`)}</select>
       ${results(trip)}
-      <p class="muted">Cerca anche su ${ACTIVITY_SITES.map(([name, url], i) => html`${i ? ' o ' : ''}<a class="link" href="${url(query)}" target="_blank" rel="noopener noreferrer">${name}</a>`)}, poi aggiungi il prezzo da “Scrivi tu”.</p>`;
+      <p class="muted">Cerca anche su ${ACTIVITY_SITES.map(([name, url], i) => html`${i ? ' o ' : ''}<a class="link" href="${url(query)}" target="_blank" rel="noopener noreferrer">${name}</a>`)}, poi aggiungi il prezzo da “Scrivi tu”. I titoli sono tradotti in automatico.</p>`;
   };
   const sheet = openSheet({
     view() {
@@ -765,6 +773,7 @@ export function addItemSheet({ getTrip, quotes, actions }) {
         </div>`;
     },
     bind(el) {
+      root = el;
       on(el, '[data-seg="tab"]', 'click', (b) => { tab = b.dataset.val; sheet.draw(); });
       on(el, '.activity img', 'error', (i) => {
         const blank = document.createElement('span');
@@ -779,7 +788,7 @@ export function addItemSheet({ getTrip, quotes, actions }) {
         const a = found.find((x) => String(x.id) === b.dataset.add);
         const existing = getTrip().items.find((i) => i.ref === String(a.id));
         if (existing) actions.removeItem(existing.id);
-        else actions.saveItem({ id: newId(), ref: String(a.id), title: a.title, price: a.price || 0, per: 'person', day: day === '' ? null : Number(day) });
+        else actions.saveItem({ id: newId(), ref: String(a.id), title: translator.text(a.title).slice(0, 120), price: a.price || 0, per: 'person', day: day === '' ? null : Number(day) });
         sheet.draw();
       });
       if (tab === 'own') bindItemForm(el, { id: newId() }, (item) => { actions.saveItem(item); sheet.close(); });
