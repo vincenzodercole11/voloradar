@@ -3,43 +3,95 @@ const LOCAL_SB_KEY = 'voloradar_supabase_anon_key';
 
 let supabase = null;
 let supabaseConfig = { configured: false, url: '', anonKey: '' };
+let initPromise = null;
 
-export async function initSupabase() {
-  const envCfg = (typeof window !== 'undefined' && window.__VOLORADAR_ENV__) || {};
-  let url = (envCfg.SUPABASE_URL || '').trim();
-  let anonKey = (envCfg.SUPABASE_ANON_KEY || '').trim();
-
-  if (!url || !anonKey) {
+async function loadCreateClient() {
+  const cdns = [
+    'https://esm.sh/@supabase/supabase-js@2',
+    'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm'
+  ];
+  let lastErr = null;
+  for (const src of cdns) {
     try {
-      url = (localStorage.getItem(LOCAL_SB_URL) || '').trim();
-      anonKey = (localStorage.getItem(LOCAL_SB_KEY) || '').trim();
-    } catch {
-      // ignore
+      const mod = await import(src);
+      if (typeof mod?.createClient === 'function') return mod.createClient;
+    } catch (err) {
+      lastErr = err;
     }
   }
+  throw lastErr || new Error('Impossibile caricare il client Supabase.');
+}
 
-  if (!url || !anonKey) {
-    supabaseConfig = { configured: false, url: '', anonKey: '' };
-    return { configured: false, user: null };
+export async function initSupabase() {
+  if (supabase && supabaseConfig.configured) {
+    try {
+      const { data } = await supabase.auth.getUser();
+      return { configured: true, user: data?.user || null };
+    } catch {
+      return { configured: true, user: null };
+    }
   }
+  if (initPromise) return initPromise;
+
+  initPromise = (async () => {
+    const envCfg = (typeof window !== 'undefined' && window.__VOLORADAR_ENV__) || {};
+    let url = (envCfg.SUPABASE_URL || '').trim();
+    let anonKey = (envCfg.SUPABASE_ANON_KEY || '').trim();
+
+    if (!url || !anonKey) {
+      try {
+        url = (localStorage.getItem(LOCAL_SB_URL) || '').trim();
+        anonKey = (localStorage.getItem(LOCAL_SB_KEY) || '').trim();
+      } catch {
+        // ignore
+      }
+    }
+
+    if (!url || !anonKey) {
+      supabaseConfig = { configured: false, url: '', anonKey: '' };
+      return { configured: false, user: null };
+    }
+
+    try {
+      const createClient = await loadCreateClient();
+      supabase = createClient(url, anonKey, {
+        auth: {
+          flowType: 'pkce',
+          detectSessionInUrl: true,
+          persistSession: true,
+          autoRefreshToken: true
+        }
+      });
+      supabaseConfig = { configured: true, url, anonKey };
+    } catch {
+      supabase = null;
+      supabaseConfig = { configured: false, url: '', anonKey: '' };
+      return { configured: false, user: null };
+    }
+
+    try {
+      const { data } = await supabase.auth.getUser();
+      return { configured: true, user: data?.user || null };
+    } catch {
+      return { configured: true, user: null };
+    }
+  })();
 
   try {
-    const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2');
-    supabase = createClient(url, anonKey, {
-      auth: {
-        flowType: 'pkce',
-        detectSessionInUrl: true,
-        persistSession: true,
-        autoRefreshToken: true
-      }
-    });
-    supabaseConfig = { configured: true, url, anonKey };
-    const { data } = await supabase.auth.getUser();
-    return { configured: true, user: data?.user || null };
-  } catch {
-    supabaseConfig = { configured: false, url: '', anonKey: '' };
-    return { configured: false, user: null };
+    return await initPromise;
+  } finally {
+    initPromise = null;
   }
+}
+
+async function ensureSupabase() {
+  if (!supabase) {
+    await initSupabase();
+  }
+  if (!supabase) {
+    throw new Error('Servizio account temporaneamente non raggiungibile. Riprova tra qualche secondo.');
+  }
+  return supabase;
 }
 
 export function getSupabaseStatus() {
@@ -60,16 +112,16 @@ export function onAuthStateChange(callback) {
 }
 
 export async function signInWithEmail(email, password) {
-  if (!supabase) throw new Error('Supabase non configurato.');
-  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  const client = await ensureSupabase();
+  const { data, error } = await client.auth.signInWithPassword({ email, password });
   if (error) throw error;
   return data.user;
 }
 
 export async function signUpWithEmail(email, password) {
-  if (!supabase) throw new Error('Supabase non configurato.');
+  const client = await ensureSupabase();
   const emailRedirectTo = `${window.location.origin}${window.location.pathname}`;
-  const { data, error } = await supabase.auth.signUp({
+  const { data, error } = await client.auth.signUp({
     email,
     password,
     options: { emailRedirectTo }
@@ -79,9 +131,9 @@ export async function signUpWithEmail(email, password) {
 }
 
 export async function signInWithGoogle() {
-  if (!supabase) throw new Error('Supabase non configurato.');
+  const client = await ensureSupabase();
   const redirectTo = `${window.location.origin}${window.location.pathname}`;
-  const { data, error } = await supabase.auth.signInWithOAuth({
+  const { data, error } = await client.auth.signInWithOAuth({
     provider: 'google',
     options: { redirectTo }
   });
