@@ -77,20 +77,23 @@ function launchHeadlessChrome(chromeBin, userDataDir) {
         '--no-sandbox',
         '--disable-gpu',
         '--disable-dev-shm-usage',
+        '--disable-extensions',
+        '--disable-background-networking',
+        '--disable-sync',
         '--no-first-run',
         '--no-default-browser-check',
         `--user-data-dir=${userDataDir}`,
         '--remote-debugging-port=0',
         'about:blank'
       ],
-      { stdio: ['ignore', 'pipe', 'pipe'] }
+      { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, DBUS_SESSION_BUS_ADDRESS: '/dev/null' } }
     );
 
     let stderr = '';
     const timer = setTimeout(() => {
       proc.kill('SIGKILL');
       reject(new Error(`Timed out waiting for Chrome DevTools endpoint. Stderr: ${stderr}`));
-    }, 10000);
+    }, 30000);
 
     proc.stderr.on('data', (chunk) => {
       stderr += chunk.toString();

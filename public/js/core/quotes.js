@@ -3,6 +3,7 @@ import {
   applyResults, candidateDates, currentQuote, flightSig, hotelSig, needsRefresh, nights,
   roomsFor, scanRows, scanSig, sigOf, todayIso, withScanRow
 } from './trip.js';
+import { searchName } from '../airports.js';
 import { addDaysIso } from '../italianCalendar.js';
 
 const CACHE_MS = 30 * 60 * 1000;
@@ -53,7 +54,7 @@ export function createQuotes({ store, search, onChange = () => {} }) {
 
   const loadHotels = (trip, force) =>
     load(keyOf(trip, 'hotel'), 'hotels', {
-      cityName: trip.destination.city,
+      cityName: searchName(trip.destination),
       cityCode: trip.destination.iata,
       checkIn: trip.dep,
       checkOut: trip.ret,
@@ -136,7 +137,7 @@ export function createQuotes({ store, search, onChange = () => {} }) {
       candidateDates(trip).some((d) => running.has(keyOf(trip, 'flight', d))),
     async activities(trip) {
       const res = await load(`act:${trip.destination.iata}:${trip.dep}`, 'activities', {
-        cityName: trip.destination.city,
+        cityName: searchName(trip.destination),
         cityCode: trip.destination.iata,
         startDate: trip.dep
       });

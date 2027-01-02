@@ -226,6 +226,66 @@ const CURATED_AIRPORTS = [
   { iata: 'AKL', city: 'Auckland', name: 'Auckland Intl', country: 'Nuova Zelanda' }
 ];
 
+const ISO_BY_IATA = new Map(Object.entries({ ROM: 'IT', MIL: 'IT', LON: 'GB', PAR: 'FR', NYC: 'US', TYO: 'JP', STO: 'SE', BUE: 'AR', SAO: 'BR', RIO: 'BR', CHI: 'US', WAS: 'US', YTO: 'CA', YMQ: 'CA', SEL: 'KR', OSA: 'JP', BJS: 'CN', SHA: 'CN' }));
+
+const IT_TO_EN_CITY = {
+  roma: 'Rome',
+  milano: 'Milan',
+  venezia: 'Venice',
+  napoli: 'Naples',
+  firenze: 'Florence',
+  torino: 'Turin',
+  genova: 'Genoa',
+  londra: 'London',
+  parigi: 'Paris',
+  nizza: 'Nice',
+  lione: 'Lyon',
+  marsiglia: 'Marseille',
+  barcellona: 'Barcelona',
+  siviglia: 'Seville',
+  palma: 'Palma de Mallorca',
+  minorca: 'Menorca',
+  lisbona: 'Lisbon',
+  francoforte: 'Frankfurt',
+  'monaco di baviera': 'Munich',
+  berlino: 'Berlin',
+  amburgo: 'Hamburg',
+  stoccarda: 'Stuttgart',
+  colonia: 'Cologne',
+  bruxelles: 'Brussels',
+  zurigo: 'Zurich',
+  ginevra: 'Geneva',
+  basilea: 'Basel',
+  vienna: 'Vienna',
+  praga: 'Prague',
+  varsavia: 'Warsaw',
+  cracovia: 'Krakow',
+  atene: 'Athens',
+  rodi: 'Rhodes',
+  corfu: 'Corfu',
+  zante: 'Zakynthos',
+  creta: 'Heraklion',
+  cefalonia: 'Kefalonia',
+  dublino: 'Dublin',
+  edimburgo: 'Edinburgh',
+  copenaghen: 'Copenhagen',
+  stoccolma: 'Stockholm',
+  spalato: 'Split',
+  bucarest: 'Bucharest',
+  pechino: 'Beijing',
+  seul: 'Seoul',
+  'nuova delhi': 'New Delhi',
+  'il cairo': 'Cairo',
+  'citta del capo': 'Cape Town',
+  'citta del messico': 'Mexico City',
+  "l'avana": 'Havana',
+  'san paolo': 'Sao Paulo',
+  'santiago del cile': 'Santiago',
+  'isola di pasqua': 'Easter Island',
+  'isola di sal': 'Sal',
+  giacarta: 'Jakarta'
+};
+
 function stripAccents(str) {
   return (str || '')
     .normalize('NFD')
@@ -254,7 +314,8 @@ function buildFullCatalog() {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (!line) continue;
-    const [iata, city, name, country, kw] = line.split('|');
+    const [iata, city, name, country, iso, , , , kw] = line.split('|');
+    if (iata) ISO_BY_IATA.set(iata, iso);
     if (!iata || seen.has(`${iata}:apt`)) continue;
     seen.add(`${iata}:apt`);
     all.push({
@@ -330,4 +391,13 @@ export function placeFrom(text) {
   const code = text && extractIata(text, '');
   const a = code && (AIRPORTS.find((x) => x.iata === code && x.isCity) || AIRPORTS.find((x) => x.iata === code));
   return a ? { iata: a.iata, city: a.city } : null;
+}
+
+// Il fornitore di hotel e attività cerca per nome inglese: "Lisbona" -> "Lisbon, Portugal"
+export function searchName({ iata, city }) {
+  const clean = city.split('/')[0].replace(/\s*\([^)]*\)/g, '').trim();
+  const name = IT_TO_EN_CITY[stripAccents(clean)] || clean;
+  const iso = ISO_BY_IATA.get(iata);
+  const country = iso && new Intl.DisplayNames(['en'], { type: 'region' }).of(iso);
+  return country && !name.includes(country) ? `${name}, ${country}` : name;
 }

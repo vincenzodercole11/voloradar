@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { AIRPORTS, findAirports, extractIata, placeFrom } from '../public/js/airports.js';
+import { AIRPORTS, findAirports, extractIata, placeFrom, searchName } from '../public/js/airports.js';
 import { addDaysIso, getItalianHolidaysMap } from '../public/js/italianCalendar.js';
 import * as T from '../public/js/core/trip.js';
 import { createStore } from '../public/js/core/store.js';
@@ -22,6 +22,9 @@ const tests = {
     assert.equal(extractIata('Roma (FCO)', ''), 'FCO');
     assert.equal(placeFrom('Roma (ROM)').city, 'Roma');
     assert.equal(placeFrom(''), null);
+    assert.equal(searchName(LIS), 'Lisbon, Portugal');
+    assert.equal(searchName(ROM), 'Rome, Italy');
+    assert.equal(searchName({ iata: 'SIN', city: 'Singapore' }), 'Singapore');
   },
   'festività italiane'() {
     assert.equal(getItalianHolidaysMap(2027)['2027-03-28'], 'Pasqua');
