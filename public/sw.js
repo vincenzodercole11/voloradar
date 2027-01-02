@@ -1,4 +1,4 @@
-const CACHE_NAME = 'voloradar-pwa-v1';
+const CACHE_NAME = 'voloradar-pwa-v2';
 const APP_SHELL = [
   '/voloradar/',
   '/voloradar/index.html'
@@ -30,8 +30,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  const shouldBypassHttpCache =
+    event.request.mode === 'navigate' || url.pathname.endsWith('/env.js') || url.pathname.endsWith('/index.html');
+
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, shouldBypassHttpCache ? { cache: 'no-cache' } : undefined)
       .then((res) => {
         if (res.ok && url.pathname.startsWith('/voloradar/')) {
           const clone = res.clone();

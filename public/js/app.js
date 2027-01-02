@@ -1,4 +1,4 @@
-import { findAirports, extractIata } from './airports.js?v=20270102q';
+import { findAirports, extractIata } from './airports.js?v=20270102r';
 import {
   searchFlightsLocal,
   searchHotelsLocal,
@@ -6,7 +6,7 @@ import {
   searchFlightsWithFallback,
   searchHotelsWithFallback,
   searchActivitiesWithFallback
-} from './travelEngine.js?v=20270102q';
+} from './travelEngine.js?v=20270102r';
 import {
   initSupabase,
   getSupabaseStatus,
@@ -21,8 +21,8 @@ import {
   deleteTripFromCloud,
   fetchTravelerProfile,
   saveTravelerProfile
-} from './supabaseClient.js?v=20270102q';
-import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102q';
+} from './supabaseClient.js?v=20270102r';
+import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102r';
 
 const RECENT_KEY = 'voloradar_recent_searches_v1';
 const TRIP_KEY = 'voloradar_trip_v1';
@@ -426,15 +426,23 @@ function setupTripToggle() {
 }
 
 function setupAutocomplete(inputEl, listEl) {
-  const wrap = inputEl.parentElement;
-  let clearBtn = wrap?.querySelector('.autocomplete-clear-btn');
-  if (wrap && !clearBtn) {
+  let inputWrap = inputEl.parentElement;
+  if (inputWrap && !inputWrap.classList.contains('autocomplete-input-wrap')) {
+    const box = document.createElement('div');
+    box.className = 'autocomplete-input-wrap';
+    inputWrap.insertBefore(box, inputEl);
+    box.appendChild(inputEl);
+    inputWrap = box;
+  }
+
+  let clearBtn = inputWrap?.querySelector('.autocomplete-clear-btn');
+  if (inputWrap && !clearBtn) {
     clearBtn = document.createElement('button');
     clearBtn.type = 'button';
     clearBtn.className = 'autocomplete-clear-btn';
     clearBtn.setAttribute('aria-label', 'Cancella testo');
     clearBtn.textContent = '✕';
-    wrap.insertBefore(clearBtn, listEl);
+    inputWrap.appendChild(clearBtn);
   }
 
   function syncClearBtn() {
@@ -612,13 +620,23 @@ function updateAuthUI() {
 }
 
 async function bootstrapSupabase() {
-  const { user } = await initSupabase();
-  state.user = user;
-  updateAuthUI();
   onAuthStateChange((newUser) => {
+    const prevId = state.user?.id || null;
     state.user = newUser;
     updateAuthUI();
+    if (newUser && newUser.id !== prevId) {
+      syncProfileFromCloud().then(updateSearchTriggerLabels);
+    }
   });
+  const { user } = await initSupabase();
+  if (user && !state.user) {
+    state.user = user;
+  }
+  updateAuthUI();
+  if (state.user) {
+    await syncProfileFromCloud();
+    updateSearchTriggerLabels();
+  }
 }
 
 // ==================== FLIGHTS ====================
@@ -1682,14 +1700,25 @@ authForm.addEventListener('submit', async (e) => {
   try {
     if (mode === 'signup') {
       const res = await signUpWithEmail(email, password);
+      const signedUser = res?.session?.user || (res?.session ? res?.user : null);
       if (res?.user && !res?.session) {
         showAuthFeedback('Registrazione completata! Controlla la tua email per confermare l\'account.');
       } else {
+        if (signedUser) {
+          state.user = signedUser;
+          updateAuthUI();
+          syncProfileFromCloud().then(updateSearchTriggerLabels);
+        }
         showAuthFeedback('Account creato e connesso!');
         authModal.close();
       }
     } else {
-      await signInWithEmail(email, password);
+      const user = await signInWithEmail(email, password);
+      if (user) {
+        state.user = user;
+        updateAuthUI();
+        syncProfileFromCloud().then(updateSearchTriggerLabels);
+      }
       authModal.close();
     }
   } catch (err) {
@@ -2156,7 +2185,10 @@ document.getElementById('googleSignInBtn')?.addEventListener('click', async () =
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker
+      .register('./sw.js?v=20270102r')
+      .then((reg) => reg.update().catch(() => {}))
+      .catch(() => {});
   });
 }
 
@@ -2175,7 +2207,4 @@ applyProfileToSearchForm();
 updateSearchTriggerLabels();
 renderRecentSearches();
 renderItinerary();
-bootstrapSupabase().then(() => syncProfileFromCloud().then(updateSearchTriggerLabels));
-onAuthStateChange((user) => {
-  if (user) syncProfileFromCloud().then(updateSearchTriggerLabels);
-});
+bootstrapSupabase();

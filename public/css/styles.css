@@ -447,18 +447,29 @@ button {
 }
 
 /* Autocomplete */
-.autocomplete-wrap {
+.autocomplete-wrap,
+.autocomplete-wrapper {
   position: relative;
 }
 
-.autocomplete-wrap input[type="text"] {
+.autocomplete-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  flex: 1;
+}
+
+.autocomplete-input-wrap input[type="text"] {
+  width: 100%;
   padding-right: 36px;
 }
 
 .autocomplete-clear-btn {
   position: absolute;
   right: 8px;
-  bottom: 10px;
+  top: 50%;
+  transform: translateY(-50%);
   width: 26px;
   height: 26px;
   border: none;

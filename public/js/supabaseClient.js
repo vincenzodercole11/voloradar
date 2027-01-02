@@ -4,8 +4,62 @@ const LOCAL_SB_KEY = 'voloradar_supabase_anon_key';
 let supabase = null;
 let supabaseConfig = { configured: false, url: '', anonKey: '' };
 let initPromise = null;
+let authSubBound = false;
+const authListeners = new Set();
+
+function notifyAuthListeners(user) {
+  for (const cb of authListeners) {
+    try {
+      cb(user);
+    } catch (err) {
+      console.error('Errore listener auth:', err);
+    }
+  }
+}
+
+function bindAuthSubscription() {
+  if (!supabase || authSubBound) return;
+  authSubBound = true;
+  supabase.auth.onAuthStateChange((_event, session) => {
+    notifyAuthListeners(session?.user || null);
+  });
+}
+
+async function resolveCurrentUser(client) {
+  if (!client) return null;
+  try {
+    const { data: sessionData } = await client.auth.getSession();
+    if (sessionData?.session?.user) {
+      return sessionData.session.user;
+    }
+  } catch {
+    // ignore and fallback to getUser
+  }
+  try {
+    const { data } = await client.auth.getUser();
+    return data?.user || null;
+  } catch {
+    return null;
+  }
+}
+
+function cleanOAuthParamsFromUrl() {
+  if (typeof window === 'undefined' || !window.location?.search) return;
+  if (!window.location.search.includes('code=')) return;
+  try {
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete('code');
+    cleanUrl.searchParams.delete('state');
+    window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+  } catch {
+    // ignore
+  }
+}
 
 async function loadCreateClient() {
+  if (typeof window !== 'undefined' && typeof window.__VOLORADAR_CREATE_SUPABASE_CLIENT__ === 'function') {
+    return window.__VOLORADAR_CREATE_SUPABASE_CLIENT__;
+  }
   const cdns = [
     'https://esm.sh/@supabase/supabase-js@2',
     'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm'
@@ -24,12 +78,9 @@ async function loadCreateClient() {
 
 export async function initSupabase() {
   if (supabase && supabaseConfig.configured) {
-    try {
-      const { data } = await supabase.auth.getUser();
-      return { configured: true, user: data?.user || null };
-    } catch {
-      return { configured: true, user: null };
-    }
+    bindAuthSubscription();
+    const user = await resolveCurrentUser(supabase);
+    return { configured: true, user };
   }
   if (initPromise) return initPromise;
 
@@ -63,18 +114,18 @@ export async function initSupabase() {
         }
       });
       supabaseConfig = { configured: true, url, anonKey };
+      authSubBound = false;
+      bindAuthSubscription();
     } catch {
       supabase = null;
+      authSubBound = false;
       supabaseConfig = { configured: false, url: '', anonKey: '' };
       return { configured: false, user: null };
     }
 
-    try {
-      const { data } = await supabase.auth.getUser();
-      return { configured: true, user: data?.user || null };
-    } catch {
-      return { configured: true, user: null };
-    }
+    const user = await resolveCurrentUser(supabase);
+    cleanOAuthParamsFromUrl();
+    return { configured: true, user };
   })();
 
   try {
@@ -91,6 +142,7 @@ async function ensureSupabase() {
   if (!supabase) {
     throw new Error('Servizio account temporaneamente non raggiungibile. Riprova tra qualche secondo.');
   }
+  bindAuthSubscription();
   return supabase;
 }
 
@@ -104,18 +156,21 @@ export function saveLocalSupabaseConfig(url, anonKey) {
 }
 
 export function onAuthStateChange(callback) {
-  if (!supabase) return () => {};
-  const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-    callback(session?.user || null);
-  });
-  return () => data?.subscription?.unsubscribe();
+  if (typeof callback !== 'function') return () => {};
+  authListeners.add(callback);
+  bindAuthSubscription();
+  return () => {
+    authListeners.delete(callback);
+  };
 }
 
 export async function signInWithEmail(email, password) {
   const client = await ensureSupabase();
   const { data, error } = await client.auth.signInWithPassword({ email, password });
   if (error) throw error;
-  return data.user;
+  const user = data?.user || data?.session?.user || null;
+  if (user) notifyAuthListeners(user);
+  return user;
 }
 
 export async function signUpWithEmail(email, password) {
@@ -127,6 +182,7 @@ export async function signUpWithEmail(email, password) {
     options: { emailRedirectTo }
   });
   if (error) throw error;
+  if (data?.session?.user) notifyAuthListeners(data.session.user);
   return data;
 }
 
@@ -144,6 +200,7 @@ export async function signInWithGoogle() {
 export async function signOutUser() {
   if (!supabase) return;
   await supabase.auth.signOut();
+  notifyAuthListeners(null);
 }
 
 export async function fetchUserTrips(userId) {

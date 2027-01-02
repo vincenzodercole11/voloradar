@@ -94,7 +94,11 @@ async function runTests() {
     }
   }
 
-  console.log('All VoloRadar GitHub Pages + Travel Engine tests passed!');
+  // 7. Real Headless Chrome E2E Browser verification (zero runtime errors + login/reload/logout UI state)
+  const { runBrowserE2ETests } = await import('./e2e-browser.mjs');
+  await runBrowserE2ETests();
+
+  console.log('All VoloRadar GitHub Pages + Travel Engine + Headless Chrome E2E tests passed!');
 }
 
 runTests();
