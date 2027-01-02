@@ -2,8 +2,8 @@
 import { html } from './html.js';
 import { ago, dateRange, dayMonth, duration, euro, groupText, plural, weekday } from './format.js';
 import {
-  candidateDates, costs, currentQuote, daysBetween, filtersOf, hasFilters, hasHotelFilters, headcount, hotelFiltersOf, hotelKinds, itemTotal, kindsOf, nights, returnFrom, isOpenJaw,
-  legTo, lateDays, rowPrice, scanRows, shorterFlight, stay, stopsOf, todayIso, trend, tripName
+  budgetOf, candidateDates, costs, currentQuote, daysBetween, filtersOf, hasFilters, hasHotelFilters, headcount, hotelFiltersOf, hotelKinds, itemTotal, kindsOf, nights, returnFrom, isOpenJaw,
+  legTo, lateDays, rowPrice, scanRows, shorterFlight, stay, stopsOf, todayIso, totalHistory, trend, tripName
 } from '../core/trip.js';
 import { addDaysIso, getItalianRedDayInfo } from '../italianCalendar.js';
 import { placeFrom } from '../airports.js';
@@ -114,7 +114,9 @@ export function tripView({ trip, user, quotes, push }) {
       </section>
 
       <div class="detail">
+        ${!trip.flex && !past && !trip.flight?.booked ? html`<button type="button" class="link" data-do="flex" data-key="flex">Confronta i prezzi partendo qualche giorno prima o dopo</button>` : ''}
         ${datesStrip(trip, quotes)}
+        ${totalChart(trip)}
         ${trip.route ? itinerary(trip, quotes, past) : html`<section>
           <h2 class="label">Prenotazioni</h2>
           ${quoteRow(trip, 'flight', quotes, past)}
@@ -174,19 +176,101 @@ export function tripText(trip) {
       ];
     }),
     flight?.inbound && fly(flight.inbound, trip.ret),
-    ...trip.items.map((i) => `${i.day === null ? '' : `${day(addDaysIso(trip.dep, i.day))}: `}${i.title}`),
+    ...sorted(trip.items).map((i) => `${i.day === null ? '' : `${day(addDaysIso(trip.dep, i.day))}${i.time ? ` ore ${i.time}` : ''}: `}${i.title}`),
     c.total ? `\nTotale ${c.complete ? '' : 'parziale '}${euro(c.total)}${headcount(trip.group) > 1 ? `, ${euro(c.perPerson)} a persona` : ''}` : false
   ].filter((x) => x === '' || Boolean(x)).join('\n');
 }
 
+// Per giorno, poi per orario; senza data in fondo
+const sorted = (items) => [...items].sort((a, b) => (a.day ?? 999) - (b.day ?? 999) || (a.time || '99').localeCompare(b.time || '99'));
+
 function budgetLine(trip, c) {
-  if (!trip.budget) return html`<button type="button" class="link" data-do="edit-budget" data-key="budget">Imposta un budget</button>`;
-  const left = trip.budget - c.total;
+  const b = budgetOf(trip);
+  if (!b) return html`<button type="button" class="link" data-do="edit-budget" data-key="budget">Imposta un budget</button>`;
+  const people = b.perPerson ? headcount(trip.group) : 1;
+  const left = b.amount - c.total / people;
+  const each = b.perPerson ? ' a persona' : '';
+  const [name, most] = COST_PARTS.map(([k, label]) => [label, c[k] || 0]).sort((x, y) => y[1] - x[1])[0];
   return html`
     <button type="button" class="budget ${left < 0 ? 'is-over' : ''}" data-do="edit-budget" data-key="budget">
-      <span class="meter" aria-hidden="true"><span style="width:${Math.min(100, (c.total / trip.budget) * 100)}%"></span></span>
-      <span>${left < 0 ? `${euro(-left)} oltre il budget` : `${euro(left)} ancora disponibili`} <span class="muted">su ${euro(trip.budget)}</span></span>
+      <span class="meter" aria-hidden="true"><span style="width:${Math.min(100, (c.total / b.total) * 100)}%"></span></span>
+      <span>${left < 0 ? `${euro(-left)}${each} oltre il budget` : `${euro(left)}${each} ancora disponibili`} <span class="muted">su ${euro(b.amount)}${each}</span></span>
+      ${left < 0 && most ? html`<span class="muted budget-why">Pesa di più: ${name.toLowerCase()}, ${euro(most)} (${Math.round((most / c.total) * 100)}% del totale)</span>` : ''}
     </button>`;
+}
+
+// Il totale nel tempo: aiuta a capire se conviene prenotare o aspettare
+function totalChart(trip) {
+  const h = totalHistory(trip);
+  const totals = h.map((p) => p.total);
+  const [min, max] = [Math.min(...totals), Math.max(...totals)];
+  if (h.length < 2 || min === max) return '';
+  const span = daysBetween(h[0].day, h.at(-1).day) || 1;
+  const points = h.map((p) => `${((daysBetween(h[0].day, p.day) / span) * 100).toFixed(1)},${(36 - ((p.total - min) / (max - min)) * 32).toFixed(1)}`).join(' ');
+  const last = totals.at(-1);
+  const low = h.find((p) => p.total === min);
+  return html`<section>
+    <h2 class="label">Andamento del totale</h2>
+    <figure class="history">
+      <svg viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label="Totale dal ${dayMonth(h[0].day)}: da ${euro(totals[0])} a ${euro(last)}"><polyline points="${points}"/></svg>
+      <figcaption class="muted"><span class="history-ends"><span>${dayMonth(h[0].day)} · ${euro(totals[0])}</span><span>${dayMonth(h.at(-1).day)} · ${euro(last)}</span></span>
+        ${last === min ? 'È il prezzo più basso visto finora.' : `Il minimo è stato ${euro(min)} il ${dayMonth(low.day)}: ora costa ${euro(last - min)} in più.`}</figcaption>
+    </figure>
+  </section>`;
+}
+
+// Il viaggio di un altro, aperto da un link: si guarda e, volendo, si copia
+export function sharedView({ shared, user }) {
+  const trip = shared.trip;
+  if (!trip) {
+    return html`${topbar({ user })}<main class="empty">${shared.error === 'gone'
+      ? html`<h1>Link non valido</h1><p>Questo viaggio non è più condiviso, oppure il link è incompleto.</p><a class="btn btn-main" href="#/">Vai ai miei viaggi</a>`
+      : shared.error
+        ? html`<h1>Non si apre</h1><p>Non riesco a scaricare il viaggio. Controlla la connessione.</p><button type="button" class="btn btn-main" data-do="reload-shared">Riprova</button>`
+        : html`<p class="muted loading" role="status">Apro il viaggio</p>`}</main>`;
+  }
+  const c = costs(trip);
+  const flight = currentQuote(trip, 'flight')?.item;
+  const stops = stopsOf(trip);
+  const fact = (title, price, sub) => html`<div class="row is-wide"><span class="row-title">${title}</span><span class="row-price">${price ? euro(price) : ''}</span>
+    ${sub ? html`<span class="muted row-sub">${sub}</span>` : ''}</div>`;
+  return html`${topbar({ user })}
+    <main class="trip shared">
+      <section class="hero">
+        <p class="muted">Viaggio condiviso con te</p>
+        <h1>${tripName(trip)}</h1>
+        <p class="sentence">da ${trip.origin.city}, ${dateRange(trip.dep, trip.ret)} con ${trip.group.name}</p>
+        <p class="muted">${plural(nights(trip), 'notte', 'notti')} · ${groupText(trip.group)}</p>
+        <div class="total">
+          <output class="total-value">${c.total ? euro(c.total) : '—'}</output>
+          <span class="muted">${c.total && headcount(trip.group) > 1 ? html`${euro(c.perPerson)} a persona` : 'totale stimato'}${c.total && !c.complete ? ' · parziale' : ''}</span>
+        </div>
+        ${breakdown(c)}
+        <p class="muted">Aggiornato ${ago(trip.updatedAt)} da chi l’ha condiviso. Qui puoi solo guardare.</p>
+      </section>
+      <div class="detail">
+        <section class="itinerary">
+          <h2 class="label">Itinerario</h2>
+          ${flight
+            ? fact(flight.airlineName || 'Volo', flight.price, flight.manual ? 'Volo' : html`${legLines(flight.outbound, trip.dep)}${flight.inbound ? legLines(flight.inbound, trip.ret) : ''}`)
+            : fact('Volo', 0, 'Prezzo non ancora trovato')}
+          ${hotelKinds(trip).map((kind, i) => {
+            const { stop, checkIn, checkOut } = stay(trip, kind);
+            const leg = legTo(trip, i);
+            const hotel = currentQuote(trip, kind)?.item;
+            return html`
+              ${leg ? fact(leg.ride?.name || MODE_TEXT[leg.mode], leg.price, `${stops[i - 1].city} → ${stop.city}, ${dayMonth(checkIn)}${leg.flight ? ` · ${legText(leg.flight.outbound)}` : leg.ride ? ` · ${rideText(leg.ride)}` : ''}`) : ''}
+              <h3 class="stop"><span>${stop.city}</span><span class="muted">${dateRange(checkIn, checkOut)} · ${plural(daysBetween(checkIn, checkOut), 'notte', 'notti')}</span></h3>
+              ${hotel ? fact(hotel.name || 'Hotel', hotel.price, [hotel.manual ? '' : hotel.area, hotel.breakfastIncluded && 'colazione inclusa'].filter(Boolean).join(' · ') || 'Hotel') : fact('Hotel', 0, 'Prezzo non ancora trovato')}`;
+          })}
+        </section>
+        ${program(trip, true)}
+        <div class="trip-actions">
+          <button type="button" class="btn btn-main" data-do="import-shared" data-key="import">Salva tra i miei viaggi</button>
+          <button type="button" class="btn" data-do="reload-shared" data-key="reload">Aggiorna</button>
+        </div>
+      </div>
+    </main>`;
 }
 
 function datesStrip(trip, quotes) {
@@ -334,22 +418,23 @@ function cityOn(trip, day) {
   return ` · ${stop.city}`;
 }
 
-function program(trip) {
+function program(trip, readonly = false) {
   const byDay = new Map();
-  for (const i of trip.items) byDay.set(i.day, [...(byDay.get(i.day) || []), i]);
-  const days = [...byDay.keys()].sort((a, b) => (a ?? 999) - (b ?? 999));
+  for (const i of sorted(trip.items)) byDay.set(i.day, [...(byDay.get(i.day) || []), i]);
+  const days = [...byDay.keys()];
+  if (readonly && !trip.items.length) return '';
+  const body = (i) => html`<span class="row-title">${i.time ? html`<span class="time">${i.time}</span> ` : ''}${i.title}</span><span class="row-price">${i.price ? euro(itemTotal(trip, i)) : 'gratis'}</span>
+    ${i.price && i.per === 'person' && headcount(trip.group) > 1 ? html`<span class="muted row-sub">${euro(i.price)} a persona</span>` : ''}`;
   return html`<section>
     <div class="section-head">
       <h2 class="label">Attività e spese</h2>
-      <button type="button" class="link" data-do="add-item" data-key="add-item">Aggiungi</button>
+      ${readonly ? '' : html`<button type="button" class="link" data-do="add-item" data-key="add-item">Aggiungi</button>`}
     </div>
-    ${trip.items.length ? '' : html`<p class="muted">Tour, cene, trasferimenti: cerca un’idea o scrivi la tua, per avere il costo completo.</p>`}
+    ${trip.items.length ? '' : html`<p class="muted">Tour, cene, auto a noleggio: cerca un’idea o scrivi la tua, per avere il costo completo.</p>`}
     ${days.map((d) => html`
       <h3 class="day">${d === null ? 'Senza data' : `${weekday(addDaysIso(trip.dep, d))} ${dayMonth(addDaysIso(trip.dep, d))}${cityOn(trip, d)}`}</h3>
-      ${byDay.get(d).map((i) => html`
-        <button type="button" class="row" data-do="edit-item" data-arg="${i.id}" data-key="item-${i.id}">
-          <span class="row-title">${i.title}</span><span class="row-price">${i.price ? euro(itemTotal(trip, i)) : 'gratis'}</span>
-          ${i.price && i.per === 'person' && headcount(trip.group) > 1 ? html`<span class="muted row-sub">${euro(i.price)} a persona</span>` : ''}
-        </button>`)}`)}
+      ${byDay.get(d).map((i) => (readonly
+        ? html`<div class="row">${body(i)}</div>`
+        : html`<button type="button" class="row" data-do="edit-item" data-arg="${i.id}" data-key="item-${i.id}">${body(i)}</button>`))}`)}
   </section>`;
 }

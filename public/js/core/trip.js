@@ -99,8 +99,9 @@ export const stopsOf = (t) => (t.route ? fitNights(t.route.stops, nights(t)) : [
 export const tripName = (t) => (t.variant ? `${baseName(t)} (versione ${t.variant})` : baseName(t));
 export function copyTrip(trip, all, now = Date.now()) {
   const versions = all.filter((t) => baseName(t) === baseName(trip)).map((t) => t.variant || 1);
-  // Il controllo giornaliero non si copia: si attiva sulla versione che interessa
-  return { ...structuredClone(trip), id: newId(), createdAt: now, updatedAt: now, watch: false, variant: Math.max(1, ...versions) + 1 };
+  // Il controllo giornaliero e il link condiviso non si copiano: restano sull'originale
+  const { shareToken: _link, ...rest } = structuredClone(trip);
+  return { ...rest, id: newId(), createdAt: now, updatedAt: now, watch: false, variant: versions.length ? Math.max(...versions) + 1 : undefined };
 }
 function baseName(t) {
   if (!t.route) return t.destination.city;
@@ -391,6 +392,37 @@ export function costs(trip) {
   const extras = trip.items.reduce((sum, i) => sum + itemTotal(trip, i), 0);
   const total = (flight || 0) + (hotel || 0) + transfers + extras;
   return { flight, hotel, transfers, extras, total, perPerson: total / people, complete: flight !== null && hotels.every((p) => p !== null) };
+}
+
+// Dove si ritira e si riconsegna l'auto a noleggio: gli aeroporti del volo scelto, se si conoscono
+export function carPlan(trip) {
+  const flight = currentQuote(trip, 'flight')?.item;
+  return {
+    pickup: flight?.outbound?.destination || trip.destination.iata,
+    dropoff: flight?.inbound?.origin || returnFrom(trip).iata,
+    pickupDate: stay(trip, 'hotel').checkIn,
+    dropoffDate: trip.ret
+  };
+}
+
+// Il budget può essere in tutto o a persona
+export function budgetOf(trip) {
+  if (!trip.budget) return null;
+  const perPerson = trip.budgetPer === 'person';
+  return { perPerson, amount: trip.budget, total: trip.budget * (perPerson ? headcount(trip.group) : 1) };
+}
+
+// Il totale giorno per giorno, da quando si conoscono i prezzi di volo e hotel
+export function totalHistory(trip) {
+  const lines = kindsOf(trip).map((k) => currentQuote(trip, k)).map((q) =>
+    (q?.item ? (q.history?.length ? q.history : [{ at: 0, price: q.item.price }]).map((p) => ({ day: p.at ? todayIso(new Date(p.at)) : '', price: p.price })) : null));
+  if (lines.some((l) => !l)) return [];
+  const c = costs(trip);
+  const days = [...new Set(lines.flat().map((p) => p.day).filter(Boolean))].sort();
+  return days.flatMap((day) => {
+    const prices = lines.map((l) => l.findLast((p) => p.day <= day)?.price);
+    return prices.includes(undefined) ? [] : [{ day, total: prices.reduce((n, p) => n + p, 0) + c.transfers + c.extras }];
+  });
 }
 
 export const itemTotal = (trip, item) =>

@@ -234,6 +234,35 @@ export async function upsertTrip(row) {
   if (error) throw error;
 }
 
+// Link di sola lettura: il codice segreto lo crea il database
+export async function shareTrip(id) {
+  const client = await ensureSupabase();
+  const { data, error } = await client.rpc('share_trip', { trip: id });
+  if (error) throw error;
+  return data || null;
+}
+
+export async function unshareTrip(id) {
+  const client = await ensureSupabase();
+  const { error } = await client.rpc('unshare_trip', { trip: id });
+  if (error) throw error;
+}
+
+// Chi apre un link non ha un account: basta la chiave pubblica. null = link non più valido
+export async function fetchShared(token) {
+  const env = window.__VOLORADAR_ENV__ || {};
+  const url = (env.SUPABASE_URL || '').trim().replace(/\/$/, '');
+  const key = (env.SUPABASE_ANON_KEY || '').trim();
+  const res = await fetch(`${url}/rest/v1/rpc/shared_trip`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: key, Authorization: `Bearer ${key}` },
+    body: JSON.stringify({ token }),
+    signal: AbortSignal.timeout(20000)
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
 export async function deleteTrip(userId, id) {
   const client = await ensureSupabase();
   const { error } = await client.from('trips').delete().eq('id', id).eq('user_id', userId);

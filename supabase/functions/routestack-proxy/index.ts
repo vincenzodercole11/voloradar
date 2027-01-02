@@ -429,6 +429,7 @@ async function handleHotels(token: string, params: any) {
       freeCancellation: freeCancel,
       distanceKm: Number(h.distancekm ?? h.distanceKm ?? 0) || null,
       payAtHotel: Boolean(h.payAtHotel),
+      image: typeof h.heroImage === "string" && h.heroImage.startsWith("https://") ? h.heroImage : null,
       amenities: facilities.slice(0, 3),
     };
   }).filter((h: any) => h.totalPrice > 0).sort((a: any, b: any) => a.totalPrice - b.totalPrice);
@@ -439,6 +440,38 @@ async function handleHotels(token: string, params: any) {
   const city = plain(String(query).split(",")[0].trim());
   const inCity = unique.filter((h: any) => plain(h.area).includes(city));
   return pickHotels(inCity.length >= 3 ? inCity : unique);
+}
+
+// Rental cars between two airports, priced for the whole period
+async function handleCars(token: string, params: any) {
+  const code = (v: unknown) => String(v || "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3);
+  const pickup = code(params.pickup);
+  const res = await rsPost("/mcp/car/search", token, {
+    pickupLocation: pickup,
+    dropoffLocation: code(params.dropoff) || pickup,
+    pickupDate: params.pickupDate,
+    dropoffDate: params.dropoffDate,
+    pickupTime: "10:00",
+    dropoffTime: "10:00",
+    driverAge: 35,
+    currency: "USD",
+  }, "USD");
+  const cars = Array.isArray(res?.result?.cars) ? res.result.cars : [];
+  return cars.map((c: any, idx: number) => {
+    const rate = c.price_prepaid?.total ? c.price_prepaid : c.price_postpaid || {};
+    return {
+      id: `${c.partner?.code || "x"}-${c.vehicle_code || idx}-${c.hasAMT ? "a" : "m"}`,
+      name: String(c.name || c.description || "").slice(0, 80),
+      company: c.partner?.name ? String(c.partner.name).slice(0, 40) : null,
+      seats: Number(c.passengers) || null,
+      bags: Number(c.bags) || null,
+      automatic: Boolean(c.hasAMT),
+      price: Math.round(Number(c.display_price ?? rate.total ?? 0) * USD_TO_EUR),
+      days: Number(rate.days) || null,
+      freeCancellation: Boolean(rate.free_cancellation),
+      image: typeof c.heroImage === "string" && c.heroImage.startsWith("https://") ? c.heroImage : null,
+    };
+  }).filter((c: any) => c.price > 0 && c.name).sort((a: any, b: any) => a.price - b.price);
 }
 
 // "1.5 Hours", "2 Hours 30 Minutes", "45 Minutes", "3 Days"
@@ -514,6 +547,8 @@ Deno.serve(async (req: Request) => {
       items = await handleHotels(token, params);
     } else if (action === "activities") {
       items = await handleActivities(token, params);
+    } else if (action === "cars") {
+      items = await handleCars(token, params);
     } else {
       return new Response(
         JSON.stringify({ ok: false, error: "Unsupported action" }),

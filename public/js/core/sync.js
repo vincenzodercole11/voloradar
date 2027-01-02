@@ -55,6 +55,11 @@ export function createSync({ store, cloud, findPlace, onState = () => {} }) {
       await enqueue(false);
       userId = null;
     },
-    pull: () => enqueue(true)
+    pull: () => enqueue(true),
+    // Carica subito le modifiche in sospeso
+    flush() {
+      clearTimeout(timer);
+      return enqueue(false);
+    }
   };
 }

@@ -101,3 +101,48 @@ create policy "Users can update own profile"
   to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
+
+-- Read-only link to a trip: the owner creates a secret token, anyone with the link can read that one trip.
+alter table public.trips add column if not exists share_token text unique;
+
+create or replace function public.share_trip(trip uuid)
+returns text
+language sql
+security invoker
+set search_path = ''
+as $$
+  update public.trips
+     set share_token = coalesce(share_token, replace(gen_random_uuid()::text, '-', ''))
+   where id = trip and user_id = (select auth.uid())
+  returning share_token;
+$$;
+
+create or replace function public.unshare_trip(trip uuid)
+returns void
+language sql
+security invoker
+set search_path = ''
+as $$
+  update public.trips set share_token = null
+   where id = trip and user_id = (select auth.uid());
+$$;
+
+-- Runs with the owner's rights on purpose: it returns only the trip that matches the secret token.
+create or replace function public.shared_trip(token text)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select (days_json - 'jobs') || jsonb_build_object('id', id)
+    from public.trips
+   where share_token = token and length(token) >= 32 and jsonb_typeof(days_json) = 'object';
+$$;
+
+revoke all on function public.share_trip(uuid) from public, anon;
+revoke all on function public.unshare_trip(uuid) from public, anon;
+revoke all on function public.shared_trip(text) from public;
+grant execute on function public.share_trip(uuid) to authenticated;
+grant execute on function public.unshare_trip(uuid) to authenticated;
+grant execute on function public.shared_trip(text) to anon, authenticated;

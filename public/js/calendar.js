@@ -45,7 +45,11 @@ export function tripCalendar(trip, now = new Date()) {
     add(kind, allDay(checkIn, checkOut), hotel ? `${hotel} (${stop.city})` : `Soggiorno a ${stop.city}`);
   });
   fly('ritorno', flight?.inbound, trip.ret, flight?.airlineName);
-  for (const i of trip.items) if (i.day !== null) add(`item-${i.id}`, allDay(addDaysIso(trip.dep, i.day)), i.title);
+  for (const i of trip.items) {
+    if (i.day === null) continue;
+    const day = addDaysIso(trip.dep, i.day);
+    add(`item-${i.id}`, isTime(i.time) ? timed(day, i.time, 60) : allDay(day), i.title);
+  }
 
   return [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//OurTrip//IT', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',

@@ -204,13 +204,20 @@ const MOCK_SCRIPT = `
         },
         signOut: async () => { localStorage.removeItem(SESSION); return {}; }
       },
+      rpc: async (name, { trip }) => {
+        const db = readDb(), row = db.trips[trip];
+        if (!row) return { data: null, error: null };
+        row.share_token = name === 'share_trip' ? row.share_token || 'ab'.repeat(16) : null;
+        localStorage.setItem(DB, JSON.stringify(db));
+        return { data: row.share_token, error: null };
+      },
       from(table) {
         const pk = { trips: 'id', push_subscriptions: 'endpoint' }[table] || 'user_id';
         const filters = []; let op = 'select', row;
         const run = () => {
           const db = readDb();
           const hit = Object.values(db[table]).filter((r) => filters.every(([k, v]) => r[k] === v));
-          if (op === 'upsert') db[table][row[pk]] = row;
+          if (op === 'upsert') db[table][row[pk]] = { ...db[table][row[pk]], ...row };
           if (op === 'delete') hit.forEach((r) => delete db[table][r[pk]]);
           if (op !== 'select') localStorage.setItem(DB, JSON.stringify(db));
           return hit;
@@ -248,6 +255,10 @@ const MOCK_SCRIPT = `
       return new Response(JSON.stringify(q.get('directModes') ? { direct: [{ duration: 16200, legs: [{ distance: 456000 }] }] } : q.get('transitModes').startsWith('BUS') ? { itineraries: [] } : { itineraries: [
         { legs: [{ mode: 'HIGHSPEED_RAIL', displayName: 'のぞみ15号', agencyName: 'JR', from: p, to: p, startTime: t('0:12'), endTime: t('2:23'), duration: 7860 }] }] }));
     }
+    if (String(url).includes('rpc/shared_trip')) {
+      const row = Object.values(readDb().trips).find((r) => r.share_token === JSON.parse(opts.body).token);
+      return new Response(JSON.stringify(row ? { ...row.days_json, jobs: undefined, id: row.id } : null));
+    }
     if (!String(url).includes('routestack-proxy')) return realFetch(url, opts);
     const { action, params } = JSON.parse(opts.body);
     mock.calls.push({ action, params });
@@ -261,6 +272,7 @@ const MOCK_SCRIPT = `
     const items = params.text === 'tanti' ? (params.page === 2 ? acts(5, 24) : acts(24, 0)) : {
       flights: [flight('AZ', 'ITA Airways', 300 + (day % 7) * 20, 0), flight('LH', '<b>Lufthansa</b>', 200 + (day % 7) * 20, 2)],
       hotels: [{ id: 'h1', name: 'Casa Alfama', area: 'Alfama', stars: 3, rating: 4.4, totalPrice: 500 + mock.bump }, { id: 'h2', name: 'Hotel Baixa', area: 'Baixa', stars: 4, rating: 4.6, breakfastIncluded: true, totalPrice: 700 }],
+      cars: [{ id: 'c1', name: 'Fiat 500 or similar', company: 'Avis', seats: 4, automatic: false, price: 120, freeCancellation: true }],
       activities: [{ id: 'a1', title: 'Giro in tram 28', description: 'Hill tour.\\nAudio <b>guide</b>', price: 20, durationHours: 1.5 }, { id: 'a2', title: 'Oceanario', description: 'Sold out text', price: null }]
     }[action];
     return new Response(JSON.stringify({ ok: true, items }));
@@ -412,7 +424,7 @@ async function runBrowserE2ETests() {
       const calls = __mock.calls.length; await tap('[data-do="refresh"]'); await idle();
       const hotelCalls = __mock.calls.slice(calls).filter((c) => c.action === 'hotels').length;
       let shared = ''; Object.defineProperty(navigator, 'share', { configurable: true, value: async (d) => { shared = d.text; } });
-      await tap('[data-do="share"]'); await wait(() => shared, 'condivisione');
+      await tap('[data-do="share"]'); const needsAccount = Boolean($('#shareLogin')); await tap('#shareText'); await wait(() => shared && !$('#sheet').open, 'condivisione'); if (!needsAccount) throw new Error('senza account non si crea un link');
       const parts = $$('.breakdown dt').map((d) => d.textContent);
       return { pages, fallback, desc, shared, parts, links, actFits, start, afterActivity, afterManual, error, budget, hotelTag, hotelCalls, end: total(), italics: $$('.row i').length, fits: noOverflow() };`);
     assert.match(costsUI.shared, /^Lisbona, .*\n2 adulti\n\nVolo [\s\S]*Casa Alfama[\s\S]*IT Giro in tram 28[\s\S]*Totale/);
@@ -444,6 +456,22 @@ async function runBrowserE2ETests() {
       return { events: ics.match(/BEGIN:VEVENT/g).length, hotel: /SUMMARY:Casa Alfama/.test(ics), copy, same: copy.total === before, rows };`);
     assert.deepEqual(extras, { events: 5, hotel: true, copy: { title: 'Lisbona (versione 2)', total: extras.copy.total, items: 2, fits: true }, same: true, rows: 1 });
 
+    const more = await step('auto, orario, budget a persona', `
+      const before = total();
+      await tap('[data-do="add-item"]'); await tap('[data-seg="tab"][data-val="car"]'); await wait(() => $('[data-car]'), 'auto');
+      const car = $('.activity').innerText, call = __mock.calls.at(-1), sheetFits = $('#sheet').scrollWidth <= innerWidth;
+      await tap('[data-car]'); await tap('[data-close]'); await wait(() => total() === before + 120, 'auto nel totale');
+      await tap($$('[data-do="edit-item"]').find((b) => /Auto a noleggio: Fiat 500 o simile/.test(b.innerText))); await tap('#itemDelete'); await wait(() => total() === before, 'auto tolta');
+      await tap('[data-do="edit-item"]'); $('#itemDay').value = '1'; type('#itemTime', '18:30'); await tap('#itemForm [type=submit]'); await wait(() => /18:30/.test($('.trip').innerText), 'orario');
+      const hadBudget = Boolean($('.budget'));
+      await tap('[data-do="edit-budget"]'); await tap('[data-seg="per"][data-val="person"]'); type('#budgetInput', '100'); await tap('#budgetForm [type=submit]'); await wait(() => $('.budget-why'), 'budget superato');
+      const budget = $('.budget').innerText;
+      await tap('[data-do="edit-budget"]'); await tap('[data-seg="per"][data-val="group"]'); type('#budgetInput', '1.000'); await tap(hadBudget ? '#budgetForm [type=submit]' : '#budgetClear');
+      return { car, action: call.action, pickup: call.params.pickup, sheetFits, budget, fits: noOverflow() };`);
+    assert.match(more.car, /Fiat 500 o simile[\s\S]*Avis[\s\S]*120/);
+    assert.deepEqual([more.action, more.pickup, more.sheetFits, more.fits], ['cars', 'LIS', true, true]);
+    assert.match(more.budget, /a persona oltre il budget[\s\S]*Pesa di più/);
+
     const regroup = await step('nuovo gruppo', `
       await tap('[data-do="edit-group"]'); await tap('[data-edit="new"]');
       type('#groupName', 'Amici'); await tap('[data-step="adults"][data-by="1"]'); await tap('[data-step="kids"][data-by="1"]');
@@ -474,6 +502,19 @@ async function runBrowserE2ETests() {
     assert.equal(login.wrong, 'Email o password non corrette.');
     assert.equal(login.name, 'mario');
     assert.ok(login.groups.includes('Amici'));
+
+    const link = await step('link condiviso', `
+      const mine = location.hash, before = total();
+      await tap('[data-do="share"]'); await tap('#shareMake'); await wait(() => $('#shareUrl'), 'link creato');
+      const url = $('#shareUrl').value; await tap('[data-close]');
+      location.hash = '#/s/' + url.split('#/s/')[1]; await wait(() => $('.shared'), 'viaggio condiviso');
+      const view = { title: $('h1').innerText, same: total() === before, actions: $$('.shared [data-do]').map((b) => b.dataset.do).join(), fits: noOverflow() };
+      location.hash = '#/s/' + '0'.repeat(32); await wait(() => /Link non valido/.test(document.body.innerText), 'link sbagliato');
+      location.hash = mine; await wait(() => $('[data-do="share"]'), 'ritorno al viaggio');
+      await tap('[data-do="share"]'); await wait(() => $('#shareStop'), 'link presente'); await tap('#shareStop'); await wait(() => $('#shareMake'), 'link tolto'); await tap('[data-close]');
+      return { token: url.split('#/s/')[1], view, left: Object.values(__mock.readDb().trips)[0].share_token };`);
+    assert.deepEqual(link, { token: 'ab'.repeat(16), view: { title: link.view.title, same: true, actions: 'import-shared,reload-shared', fits: true }, left: null });
+    assert.match(link.view.title, /Lisbona/);
 
     const watched = await step('prezzi controllati ad app chiusa', `
       const saved = () => Object.values(__mock.readDb().trips)[0].days_json;

@@ -7,7 +7,7 @@ import { createStore } from './core/store.js';
 import { createQuotes } from './core/quotes.js';
 import { createSync } from './core/sync.js';
 import {
-  applyResults, bookItem, copyTrip, createTrip, currentQuote, filtersOf, hotelFiltersOf, hotelKinds, minNights, nights, normalizeGroup, pinItem, setDates, setDestination, setLeg, setRoute,
+  applyResults, bookItem, copyTrip, createTrip, currentQuote, filtersOf, isValidTrip, hotelFiltersOf, hotelKinds, minNights, nights, normalizeGroup, pinItem, setDates, setDestination, setLeg, setRoute,
   shiftDeparture, stopsOf, tripName
 } from './core/trip.js';
 import { addDaysIso } from './italianCalendar.js';
@@ -15,9 +15,9 @@ import * as cloud from './supabaseClient.js';
 import { disablePush, enablePush, pushStatus } from './push.js';
 import { createTranslator } from './translate.js';
 import { tripCalendar } from './calendar.js';
-import { homeView, tripView, tripText } from './ui/views.js';
+import { homeView, sharedView, tripView, tripText } from './ui/views.js';
 import {
-  accountSheet, addItemSheet, budgetSheet, citiesSheet, datesSheet, editItemSheet, groupSheet, legSheet, mergeStops, placeSheet, quoteSheet, routeSheet
+  accountSheet, addItemSheet, budgetSheet, citiesSheet, datesSheet, editItemSheet, groupSheet, legSheet, mergeStops, placeSheet, quoteSheet, routeSheet, shareSheet
 } from './ui/sheets.js';
 
 const root = document.getElementById('app');
@@ -49,6 +49,36 @@ store.subscribe(() => {
 
 // ---------- Disegno ----------
 const currentId = () => location.hash.match(/^#\/t\/([\w-]+)$/)?.[1] || null;
+// Un viaggio aperto da un link condiviso: #/s/<codice>
+const sharedToken = () => location.hash.match(/^#\/s\/([a-f0-9]{32,64})$/)?.[1] || null;
+let shared = { token: null, trip: null, error: '' };
+async function loadShared() {
+  const token = sharedToken();
+  if (!token) return;
+  if (shared.token !== token) shared = { token, trip: null, error: '' };
+  requestRender();
+  try {
+    const trip = await cloud.fetchShared(token);
+    if (sharedToken() !== token) return;
+    shared = isValidTrip(trip) ? { token, trip, error: '' } : { token, trip: null, error: 'gone' };
+  } catch (err) {
+    console.warn('Viaggio condiviso non scaricato:', err?.message || err);
+    if (sharedToken() !== token) return;
+    shared = { ...shared, error: shared.trip ? '' : 'offline' };
+  }
+  requestRender();
+}
+const shareUrl = (token) => `${location.origin}${location.pathname}#/s/${token}`;
+async function send(data, copied) {
+  try {
+    if (navigator.share) return await navigator.share(data);
+    await navigator.clipboard.writeText(data.url || data.text);
+    toast(copied);
+  } catch (err) {
+    if (err?.name !== 'AbortError') toast('Non riesco a condividere.');
+  }
+}
+
 let queued = false;
 function requestRender() {
   if (queued) return;
@@ -66,8 +96,11 @@ function render() {
     history.replaceState(null, '', '#/');
   }
   const key = root.contains(document.activeElement) ? document.activeElement.dataset.key : null;
-  root.innerHTML = trip ? tripView({ trip, user: name, quotes, push }) : homeView({ trips: store.list(), user: name });
-  document.title = trip ? `${tripName(trip)} · OurTrip` : 'OurTrip';
+  const guest = sharedToken() && shared.token === sharedToken() ? shared : null;
+  root.innerHTML = guest ? sharedView({ shared: guest, user: name })
+    : trip ? tripView({ trip, user: name, quotes, push }) : homeView({ trips: store.list(), user: name });
+  const titled = guest?.trip || trip;
+  document.title = titled ? `${tripName(titled)} · OurTrip` : 'OurTrip';
   if (key) root.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
 }
 
@@ -252,7 +285,8 @@ const actions = {
     selected: tripNow().group.id,
     onPick(group, s) { change((t) => ({ ...t, group: normalizeGroup(group), rooms: null })); s.close(); }
   }),
-  'edit-budget': () => budgetSheet({ trip: tripNow(), onSave: (budget) => change((t) => ({ ...t, budget })) }),
+  'edit-budget': () => budgetSheet({ trip: tripNow(), onSave: (budget, budgetPer) => change((t) => ({ ...t, budget, budgetPer })) }),
+  flex: () => change((t) => setDates(t, { dep: t.dep, ret: t.ret, flex: 3, center: t.dep })),
   'open-leg': (i) => legSheet({
     getTrip: tripNow, index: Number(i), quotes, ground, onSave: (leg) => change((t) => setLeg(t, Number(i), leg))
   }),
@@ -261,16 +295,36 @@ const actions = {
   'add-item': () => addItemSheet({ getTrip: tripNow, quotes, translator, actions: tripActions }),
   'edit-item': (id) => editItemSheet({ getTrip: tripNow, id, actions: tripActions }),
   shorter: (hours) => tripActions.setFilters({ hours: Number(hours) }),
-  async share() {
-    const trip = tripNow();
-    const text = tripText(trip);
-    try {
-      if (navigator.share) return await navigator.share({ title: tripName(trip), text });
-      await navigator.clipboard.writeText(text);
-      toast('Riepilogo copiato: incollalo in chat.');
-    } catch (err) {
-      if (err?.name !== 'AbortError') toast('Non riesco a condividere il riepilogo.');
-    }
+  share() {
+    const id = currentId();
+    shareSheet({
+      getTrip: tripNow,
+      linkOf: (t) => (t.shareToken ? shareUrl(t.shareToken) : ''),
+      signedIn: () => Boolean(user),
+      async makeLink() {
+        // Il link mostra la copia online: prima va caricata l'ultima versione
+        await sync.flush();
+        if (store.dirty().some((t) => t.id === id)) throw new Error('viaggio non ancora online');
+        const token = await cloud.shareTrip(id);
+        if (!token) throw new Error('link non creato');
+        store.update(id, (t) => ({ ...t, shareToken: token }));
+      },
+      async stopLink() {
+        await cloud.unshareTrip(id);
+        store.update(id, ({ shareToken: _old, ...t }) => t);
+        toast('Link disattivato: chi lo apre non vede più il viaggio.');
+      },
+      sendLink: () => send({ title: tripName(tripNow()), url: shareUrl(tripNow().shareToken) }, 'Link copiato: incollalo in chat.'),
+      sendText: () => send({ title: tripName(tripNow()), text: tripText(tripNow()) }, 'Riepilogo copiato: incollalo in chat.'),
+      login: actions.account
+    });
+  },
+  'reload-shared': loadShared,
+  'import-shared'() {
+    if (!shared.trip) return;
+    const copy = store.add(copyTrip(shared.trip, store.list()));
+    location.hash = `#/t/${copy.id}`;
+    toast(`Salvato tra i tuoi viaggi: ${tripName(copy)}.`);
   },
   calendar() {
     const trip = tripNow();
@@ -304,12 +358,14 @@ window.addEventListener('hashchange', () => {
   render();
   window.scrollTo(0, 0);
   if (currentId()) quotes.ensure(currentId());
+  loadShared();
 });
 // Un'altra scheda ha modificato i dati
 window.addEventListener('storage', (e) => { if (e.key?.startsWith('voloradar_')) store.reload(); });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   if (user) sync.pull();
+  loadShared();
   quotes.forgetErrors();
   if (currentId()) quotes.ensure(currentId());
 });
@@ -388,6 +444,7 @@ const auth = {
 
 render();
 if (currentId()) quotes.ensure(currentId());
+loadShared();
 cloud.onAuthStateChange((u) => { if (u) setUser(u); });
 cloud.initSupabase().then(({ user: u }) => { if (u) setUser(u); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});

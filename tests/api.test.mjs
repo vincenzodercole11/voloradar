@@ -11,6 +11,7 @@ import { citiesOf, countryNamed, customCity, findCountries } from '../public/js/
 import { createGround, estimate } from '../public/js/ground.js';
 import { createTranslator, pieces } from '../public/js/translate.js';
 import { tripCalendar } from '../public/js/calendar.js';
+import { tripText } from '../public/js/ui/views.js';
 import { googleFlightsUrl } from '../public/js/googleFlights.js';
 import { comparePrice, dropMessage, followed, matches, matchesHotel } from '../supabase/functions/price-watch/drops.js';
 import { html } from '../public/js/ui/html.js';
@@ -24,6 +25,24 @@ const flight = (n, price, stops = 0) => ({ flightNumber: n, price, outbound: leg
 const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; };
 
 const tests = {
+  'andamento del totale, budget a persona, orari, copia di un viaggio condiviso'() {
+    const day = 86400000, t0 = Date.parse('2027-01-10T12:00:00');
+    let t = T.applyResults(trip(), 'hotel', [{ id: 'a', name: 'A', price: 200 }], t0);
+    assert.deepEqual(T.totalHistory(t), [], 'senza volo non c’è un totale');
+    t = T.applyResults(t, 'flight', [flight('AZ 1', 300)], t0);
+    t = T.applyResults(t, 'flight', [flight('AZ 1', 260)], t0 + day);
+    t = T.applyResults(t, 'hotel', [{ id: 'a', name: 'A', price: 230 }], t0 + 2 * day);
+    t = { ...t, items: [{ id: 'i', title: 'Cena', price: 10, per: 'group', day: 1, time: '20:00' }, { id: 'j', title: 'Museo', price: 0, per: 'group', day: 1, time: '09:30' }] };
+    assert.deepEqual(T.totalHistory(t), [{ day: '2027-01-10', total: 510 }, { day: '2027-01-11', total: 470 }, { day: '2027-01-12', total: 500 }]);
+    assert.equal(T.budgetOf(t), null);
+    assert.deepEqual(T.budgetOf({ ...t, budget: 100, budgetPer: 'person' }), { perPerson: true, amount: 100, total: 300 });
+    assert.deepEqual(T.budgetOf({ ...t, budget: 100 }), { perPerson: false, amount: 100, total: 100 });
+    const ics = tripCalendar(t, new Date('2027-01-01T10:00:00Z'));
+    assert.match(ics, /DTSTART:\d{8}T200000\r\nDTEND:\d{8}T210000\r\nSUMMARY:Cena/);
+    assert.ok(tripText(t).indexOf('ore 09:30: Museo') < tripText(t).indexOf('ore 20:00: Cena'), 'attività in ordine di orario');
+    const mine = T.copyTrip({ ...t, shareToken: 'x', variant: 3, watch: true }, []);
+    assert.deepEqual([mine.shareToken, mine.variant, mine.watch, T.tripName(mine)], [undefined, undefined, false, 'Lisbona']);
+  },
   'filtri hotel, copia e calendario'() {
     const hotels = [
       { id: 'a', name: 'Ostello', price: 100, stars: 2, rating: 3.9 },

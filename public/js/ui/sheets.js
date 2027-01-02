@@ -1,6 +1,6 @@
 import { html } from './html.js';
 import { openSheet } from './sheet.js';
-import { ICONS, filterText, hotelFilterText, legLines, rideText } from './views.js';
+import { ICONS, airportName, filterText, hotelFilterText, legLines, rideText } from './views.js';
 import { DAY_PARTS, estimate } from '../ground.js';
 import { googleFlightsUrl } from '../googleFlights.js';
 import { MONTHS, dateRange, dayMonth, euro, groupText, plural, weekday } from './format.js';
@@ -8,7 +8,7 @@ import { addDaysIso, getItalianHolidaysMap, getItalianRedDayInfo } from '../ital
 import { findAirports, searchName, stripAccents } from '../airports.js';
 import { findCountries } from '../countries.js';
 import {
-  HOURS, NO_FILTERS, NO_HOTEL_FILTERS, currentQuote, hasHotelFilters, hotelFiltersOf, daysBetween, eligible, filtersOf, fitNights, hasFilters, hotelKind, isOpenJaw, itemKey, legTo, moveNight, newId, nights, normalizeGroup,
+  HOURS, NO_FILTERS, NO_HOTEL_FILTERS, carPlan, currentQuote, hasHotelFilters, hotelFiltersOf, daysBetween, eligible, filtersOf, fitNights, hasFilters, hotelKind, isOpenJaw, itemKey, legTo, moveNight, newId, nights, normalizeGroup,
   returnFrom, roomsFor, stay, stopsOf, todayIso, trend
 } from '../core/trip.js';
 
@@ -589,6 +589,7 @@ export function quoteSheet({ kind, getTrip, quotes, actions }) {
       on(el, '[data-seg="hbreakfast"]', 'click', (b) => hotelFilter({ breakfast: b.dataset.val ? true : null }));
       on(el, '[data-seg="hrefund"]', 'click', (b) => hotelFilter({ refund: b.dataset.val ? true : null }));
       on(el, '#noFilters', 'click', () => (isFlight ? filter(NO_FILTERS) : hotelFilter(NO_HOTEL_FILTERS)));
+      on(el, '.thumb', 'error', (img) => { img.closest('.option').classList.remove('has-photo'); img.remove(); });
       on(el, '[data-step="rooms"]', 'click', (b) => { actions.update((t) => ({ ...t, rooms: roomsFor(t) + Number(b.dataset.by) })); changed(); });
       on(el, '[data-opt]', 'click', (b) => {
         const item = options.find((i) => itemKey(kind, i) === b.dataset.opt);
@@ -657,12 +658,14 @@ export function quoteSheet({ kind, getTrip, quotes, actions }) {
         ${list.map((i) => {
           const key = itemKey(kind, i);
           const active = q?.mode === 'pin' && key === chosen;
-          return html`<li><button type="button" class="option ${active ? 'is-active' : ''}" data-opt="${key}" aria-pressed="${active ? 'true' : 'false'}">
+          const photo = !isFlight && /^https:/.test(i.image || '');
+          return html`<li><button type="button" class="option ${active ? 'is-active' : ''} ${photo ? 'has-photo' : ''}" data-opt="${key}" aria-pressed="${active ? 'true' : 'false'}">
+            ${photo ? html`<img class="thumb" src="${i.image}" alt="" loading="lazy" referrerpolicy="no-referrer" width="72" height="56" />` : ''}
             <span class="row-title">${isFlight ? i.airlineName : i.name}</span><span class="row-price">${euro(i.price)}</span>
             ${isFlight
               ? html`<span class="muted row-sub">${legLines(i.outbound, trip.dep)}</span>${i.inbound ? html`<span class="muted row-sub">${legLines(i.inbound, trip.ret)}</span>` : ''}`
-              : html`<span class="muted row-sub">${[i.stars && `${i.stars} stelle`, i.rating && `voto ${String(i.rating).replace('.', ',')}`, i.area, i.breakfastIncluded && 'colazione inclusa', i.freeCancellation && 'cancellazione gratuita', i.payAtHotel && 'paghi in hotel'].filter(Boolean).join(' · ')}</span>`}
-          </button></li>`;
+              : html`<span class="muted row-sub">${[i.stars && `${i.stars} stelle`, i.rating && `voto ${String(i.rating).replace('.', ',')}`, i.area, i.distanceKm && i.distanceKm < 60 && `a ${String(Math.round(i.distanceKm * 10) / 10).replace('.', ',')} km dal centro`, i.breakfastIncluded && 'colazione inclusa', i.freeCancellation && 'cancellazione gratuita', i.payAtHotel && 'paghi in hotel'].filter(Boolean).join(' · ')}</span>`}
+          </button>${isFlight ? '' : html`<a class="link map-link" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${i.name}, ${stay(trip, kind).stop.city}`)}" target="_blank" rel="noopener noreferrer">Vedi ${i.name} sulla mappa</a>`}</li>`;
         })}
       </ul>`;
   }
@@ -702,6 +705,8 @@ const itemForm = (trip, item, submit) => html`
       <option value="">Senza data</option>
       ${Array.from({ length: nights(trip) + 1 }, (_, d) => html`<option value="${d}" ${item.day === d ? html`selected` : ''}>${weekday(addDaysIso(trip.dep, d))} ${dayMonth(addDaysIso(trip.dep, d))}</option>`)}
     </select>
+    <label class="field-label" for="itemTime">Ora <span class="muted">(se serve)</span></label>
+    <input class="input" id="itemTime" type="time" value="${item.time || ''}" />
     <button type="submit" class="btn btn-main">${submit}</button>
   </form>`;
 
@@ -714,7 +719,9 @@ function bindItemForm(el, base, save) {
     const amount = price.value.trim() ? parseAmount(price.value) : 0;
     if (amount === null) return fieldError(price, 'Scrivi un importo, per esempio 25');
     const day = el.querySelector('#itemDay').value;
-    save({ ...base, title: title.value.trim(), price: amount, per: el.querySelector('#itemPer').value, day: day === '' ? null : Number(day) });
+    const time = el.querySelector('#itemTime').value;
+    // L'ora vale solo insieme a un giorno
+    save({ ...base, title: title.value.trim(), price: amount, per: el.querySelector('#itemPer').value, day: day === '' ? null : Number(day), time: day !== '' && /^\d\d:\d\d$/.test(time) ? time : null });
   });
 }
 
@@ -738,7 +745,34 @@ export function addItemSheet({ getTrip, quotes, translator, actions }) {
   let page = 1;
   let more = false; // ci sono altre attività da caricare
   let loadingMore = false;
+  let cars = null;
+  let carsFailed = false;
   const stops = stopsOf(getTrip());
+  async function loadCars() {
+    cars = null;
+    carsFailed = false;
+    const res = await quotes.cars(getTrip());
+    cars = res;
+    carsFailed = !res;
+    if (tab === 'car') sheet.draw();
+  }
+  const carName = (c) => String(c.name).replace(/ or similar$/i, ' o simile');
+  const carList = (trip) => {
+    const plan = carPlan(trip);
+    const intro = html`<p class="muted">Ritiro in aeroporto a ${airportName(plan.pickup)} il ${dayMonth(plan.pickupDate)}, riconsegna ${plan.dropoff !== plan.pickup ? `a ${airportName(plan.dropoff)} ` : ''}il ${dayMonth(plan.dropoffDate)}. Il prezzo è per tutto il periodo.</p>`;
+    if (carsFailed) return html`${intro}<p>Non riesco a cercare le auto per questo aeroporto. Puoi aggiungere il costo a mano da “Scrivi tu”.</p><button type="button" class="btn" id="retryCars">Riprova</button>`;
+    if (!cars) return html`${intro}<p class="muted loading" role="status">Cerco le auto</p>`;
+    if (!cars.length) return html`${intro}<p class="muted">Nessuna auto disponibile per queste date.</p>`;
+    return html`${intro}<ul class="options">${cars.map((c) => {
+      const added = trip.items.some((i) => i.ref === `car:${c.id}`);
+      return html`<li class="activity car">
+        ${/^https:/.test(c.image || '') ? html`<img src="${c.image}" alt="" loading="lazy" referrerpolicy="no-referrer" width="72" height="72" />` : html`<span class="no-image"></span>`}
+        <div><span class="row-title">${carName(c)}</span>
+          <span class="muted row-sub">${[c.company, c.seats && `${c.seats} posti`, c.automatic ? 'cambio automatico' : 'cambio manuale', c.freeCancellation && 'cancellazione gratuita'].filter(Boolean).join(' · ')}</span>
+          <span class="activity-foot"><span><b>${euro(c.price)}</b> <span class="muted">in totale</span></span>
+          <button type="button" class="link" data-car="${c.id}" data-key="car-${c.id}" aria-label="${added ? 'Togli' : 'Aggiungi'} ${carName(c)}">${added ? 'Togli' : 'Aggiungi'}</button></span></div></li>`;
+    })}</ul><p class="muted">Prezzi indicativi: guidatore di 35 anni, ritiro e riconsegna alle 10.</p>`;
+  };
   const load = async () => {
     const asked = `${index}|${text}`;
     found = null;
@@ -835,13 +869,22 @@ export function addItemSheet({ getTrip, quotes, translator, actions }) {
       const trip = getTrip();
       return html`${head('Attività e spese')}
         <div class="sheet-body">
-          ${segmented('tab', 'Origine', [['find', 'Idee'], ['own', 'Scrivi tu']], tab)}
-          ${tab === 'own' ? itemForm(trip, { title: '', price: 0, per: 'person', day: day === '' ? null : Number(day) }, 'Aggiungi') : finder(trip)}
+          ${segmented('tab', 'Origine', [['find', 'Idee'], ['car', 'Auto'], ['own', 'Scrivi tu']], tab)}
+          ${tab === 'own' ? itemForm(trip, { title: '', price: 0, per: 'person', day: day === '' ? null : Number(day) }, 'Aggiungi') : tab === 'car' ? carList(trip) : finder(trip)}
         </div>`;
     },
     bind(el) {
       root = el;
-      on(el, '[data-seg="tab"]', 'click', (b) => { tab = b.dataset.val; sheet.draw(); });
+      on(el, '[data-seg="tab"]', 'click', (b) => { tab = b.dataset.val; if (tab === 'car' && !cars) loadCars(); sheet.draw(); });
+      on(el, '#retryCars', 'click', () => { loadCars(); sheet.draw(); });
+      on(el, '[data-car]', 'click', (b) => {
+        const trip = getTrip();
+        const c = cars.find((x) => String(x.id) === b.dataset.car);
+        const existing = trip.items.find((i) => i.ref === `car:${c.id}`);
+        if (existing) actions.removeItem(existing.id);
+        else actions.saveItem({ id: newId(), ref: `car:${c.id}`, title: `Auto a noleggio: ${carName(c)}${c.company ? ` (${c.company})` : ''}`.slice(0, 120), price: c.price, per: 'group', day: daysBetween(trip.dep, carPlan(trip).pickupDate) });
+        sheet.draw();
+      });
       on(el, '.activity img', 'error', (i) => {
         const blank = document.createElement('span');
         blank.className = 'no-image';
@@ -883,24 +926,80 @@ export function editItemSheet({ getTrip, id, actions }) {
 
 // ---------- Budget ----------
 export function budgetSheet({ trip, onSave }) {
+  let per = trip.budgetPer === 'person' ? 'person' : 'group';
+  let typed = trip.budget || '';
   const sheet = openSheet({
     view: () => html`${head('Budget')}
       <form id="budgetForm" novalidate><div class="sheet-body">
-        <label class="field-label" for="budgetInput">Quanto volete spendere in tutto, in euro</label>
-        <input class="input" id="budgetInput" inputmode="decimal" autocomplete="off" value="${trip.budget || ''}" autofocus />
+        ${segmented('per', 'Il budget è', [['group', 'In tutto'], ['person', 'A persona']], per)}
+        <label class="field-label" for="budgetInput">${per === 'person' ? 'Quanto vuole spendere ciascuno, in euro' : 'Quanto volete spendere in tutto, in euro'}</label>
+        <input class="input" id="budgetInput" inputmode="decimal" autocomplete="off" value="${typed}" autofocus />
       </div><div class="sheet-foot">
         ${trip.budget ? html`<button type="button" class="btn" id="budgetClear">Togli</button>` : ''}
         <button type="submit" class="btn btn-main">Salva</button></div></form>`,
     bind(el) {
-      el.querySelector('#budgetClear')?.addEventListener('click', () => { onSave(null); sheet.close(); });
+      on(el, '[data-seg="per"]', 'click', (b) => { per = b.dataset.val; typed = el.querySelector('#budgetInput').value; sheet.draw(); });
+      el.querySelector('#budgetClear')?.addEventListener('click', () => { onSave(null, 'group'); sheet.close(); });
       el.querySelector('#budgetForm').addEventListener('submit', (e) => {
         e.preventDefault();
         const input = el.querySelector('#budgetInput');
         const n = parseAmount(input.value);
         if (!n) return fieldError(input, 'Scrivi un importo, per esempio 1500');
-        onSave(n);
+        onSave(n, per);
         sheet.close();
       });
+    }
+  });
+  return sheet;
+}
+
+// ---------- Condivisione ----------
+export function shareSheet({ getTrip, linkOf, signedIn, makeLink, stopLink, sendLink, sendText, login }) {
+  let busy = false;
+  let error = '';
+  const run = async (fn) => {
+    busy = true;
+    error = '';
+    sheet.draw();
+    try {
+      await fn();
+    } catch (err) {
+      console.warn('Condivisione non riuscita:', err?.message || err);
+      error = 'Non ci sono riuscito. Controlla la connessione e riprova.';
+    }
+    busy = false;
+    sheet.draw();
+  };
+  const sheet = openSheet({
+    view() {
+      const url = linkOf(getTrip());
+      return html`${head('Condividi')}
+        <div class="sheet-body">
+          <h3 class="field-label">Link al viaggio</h3>
+          ${url
+            ? html`<p class="muted">Chi ha il link vede il viaggio sempre aggiornato, senza poterlo modificare.</p>
+              <input class="input" id="shareUrl" readonly value="${url}" aria-label="Link al viaggio" />
+              <div class="trip-actions">
+                <button type="button" class="btn btn-main" id="shareSend">Invia il link</button>
+                <button type="button" class="link danger" id="shareStop" ${busy ? html`disabled` : ''}>Disattiva il link</button></div>`
+            : signedIn()
+              ? html`<p class="muted">Il gruppo apre il link e vede volo, hotel, attività e costi sempre aggiornati, senza poter modificare.</p>
+                <button type="button" class="btn btn-main" id="shareMake" ${busy ? html`disabled` : ''}>${busy ? 'Creo il link…' : 'Crea il link'}</button>`
+              : html`<p class="muted">Per un link che resta aggiornato serve un account: così il viaggio è salvato online.</p>
+                <button type="button" class="btn" id="shareLogin">Accedi</button>`}
+          ${error ? html`<p class="field-error" role="alert">${error}</p>` : ''}
+          <h3 class="field-label share-next">Solo testo</h3>
+          <p class="muted">Un riepilogo da incollare in chat. Non si aggiorna.</p>
+          <button type="button" class="btn" id="shareText">Invia il riepilogo</button>
+        </div>`;
+    },
+    bind(el) {
+      on(el, '#shareMake', 'click', () => run(makeLink));
+      on(el, '#shareStop', 'click', () => run(stopLink));
+      on(el, '#shareSend', 'click', sendLink);
+      on(el, '#shareText', 'click', () => { sheet.close(); sendText(); });
+      on(el, '#shareLogin', 'click', login);
+      on(el, '#shareUrl', 'focus', (i) => i.select());
     }
   });
   return sheet;

@@ -253,3 +253,15 @@ li.option, button.option { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Foto e mappa degli hotel, orari, andamento, viaggio condiviso */
+.option.has-photo { grid-template-columns: 72px minmax(0, 1fr) auto; }
+.thumb { grid-row: 1 / span 2; width: 72px; height: 56px; border-radius: 10px; object-fit: cover; background: var(--soft); }
+.option.has-photo .row-sub { grid-column: 2 / -1; }
+.map-link { display: inline-block; padding: 2px 12px 12px; font-size: 0.9375rem; }
+.car img { object-fit: contain; }
+.time { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 400; }
+.budget-why { display: block; margin-top: 2px; font-size: 0.9375rem; }
+.history-ends { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+.share-next { margin-top: 28px; }
+#shareUrl { margin-bottom: 12px; }

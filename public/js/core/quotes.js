@@ -1,6 +1,6 @@
 // Ricerche prezzi: cache, richieste in corso e applicazione dei risultati al viaggio giusto.
 import {
-  applyResults, candidateDates, currentQuote, filtersOf, flightSig, hasHotelFilters, hotelFiltersOf, hotelKind, hotelKinds, isOpenJaw, itemKey, kindsOf, needsRefresh, nights,
+  applyResults, candidateDates, carPlan, currentQuote, filtersOf, flightSig, hasHotelFilters, hotelFiltersOf, hotelKind, hotelKinds, isOpenJaw, itemKey, kindsOf, needsRefresh, nights,
   returnFrom, roomsFor, scanRows, scanSig, sigOf, stay, stopsOf, todayIso, tripName, withScanRow
 } from './trip.js';
 import { searchName } from '../airports.js';
@@ -201,6 +201,11 @@ export function createQuotes({ store, search, onChange = () => {}, retryMs = 300
       const params = { cityName: searchName(stop), startDate: checkIn, endDate: checkOut, text, page };
       const res = await load(`act:${JSON.stringify(params)}`, 'activities', params);
       return res?.items || null;
+    },
+    // Auto a noleggio dall'aeroporto di arrivo a quello di ritorno
+    async cars(trip) {
+      const params = carPlan(trip);
+      return (await load(`car:${JSON.stringify(params)}`, 'cars', params))?.items || null;
     }
   };
 }

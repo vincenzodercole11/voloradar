@@ -7,7 +7,8 @@ const price = (v) => (Number(v) > 0 ? Math.round(Number(v)) : null);
 const CLEANERS = {
   flights: (f) => (price(f.price) && f.outbound ? { ...f, price: price(f.price) } : null),
   hotels: (h) => (price(h.totalPrice) ? { ...h, price: price(h.totalPrice) } : null),
-  activities: (a) => (a.title ? { ...a, price: price(a.price) } : null)
+  activities: (a) => (a.title ? { ...a, price: price(a.price) } : null),
+  cars: (c) => (price(c.price) && c.name ? { ...c, price: price(c.price) } : null)
 };
 
 export async function search(action, params) {
