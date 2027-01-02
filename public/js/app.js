@@ -1,4 +1,4 @@
-import { findAirports, extractIata } from './airports.js?v=20270102n';
+import { findAirports, extractIata } from './airports.js?v=20270102o';
 import {
   searchFlightsLocal,
   searchHotelsLocal,
@@ -6,7 +6,7 @@ import {
   searchFlightsWithFallback,
   searchHotelsWithFallback,
   searchActivitiesWithFallback
-} from './travelEngine.js?v=20270102n';
+} from './travelEngine.js?v=20270102o';
 import {
   initSupabase,
   getSupabaseStatus,
@@ -21,8 +21,8 @@ import {
   deleteTripFromCloud,
   fetchTravelerProfile,
   saveTravelerProfile
-} from './supabaseClient.js?v=20270102n';
-import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102n';
+} from './supabaseClient.js?v=20270102o';
+import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102o';
 
 const RECENT_KEY = 'voloradar_recent_searches_v1';
 const TRIP_KEY = 'voloradar_trip_v1';
@@ -863,6 +863,8 @@ async function handleFlightSearch(e) {
     resultsSection.hidden = false;
     loadingState.hidden = false;
     errorState.hidden = true;
+    resultsCountText.textContent = 'Ricerca in corso...';
+    if (routeSummaryText) routeSummaryText.textContent = '';
     flightsList.innerHTML = '';
     searchSubmitBtn.disabled = true;
     if (multiSearchSubmitBtn) multiSearchSubmitBtn.disabled = true;
@@ -1021,6 +1023,8 @@ async function handleFlightSearch(e) {
   resultsSection.hidden = false;
   loadingState.hidden = false;
   errorState.hidden = true;
+  resultsCountText.textContent = 'Ricerca in corso...';
+  if (routeSummaryText) routeSummaryText.textContent = '';
   flightsList.innerHTML = '';
   searchSubmitBtn.disabled = true;
 
