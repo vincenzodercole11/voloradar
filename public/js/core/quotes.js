@@ -143,7 +143,11 @@ export function createQuotes({ store, search, onChange = () => {}, retryMs = 300
     (async () => {
       for (const k of kinds) if (k !== 'flight') await refreshKind(id, k, force(k));
     })()
-  ]);
+  ]).then(async () => {
+    // Trovato il volo si sa quando si arriva: se è il giorno dopo, il primo albergo va ricercato
+    const t = store.get(id);
+    if (t && needsRefresh(t, 'hotel') && !errors.has(keyOf(t, 'hotel'))) await refreshKind(id, 'hotel', false);
+  });
 
   const isPast = (trip) => trip.dep < todayIso();
 
@@ -191,13 +195,11 @@ export function createQuotes({ store, search, onChange = () => {}, retryMs = 300
       delete params.returnOrigin;
       return (await load(`leg:${JSON.stringify(params)}`, 'flights', params))?.items || null;
     },
-    async activities(trip) {
-      const cityName = searchName(stopsOf(trip)[0]);
-      const res = await load(`act:${cityName}:${trip.dep}`, 'activities', {
-        cityName,
-        cityCode: trip.destination.iata,
-        startDate: trip.dep
-      });
+    // Attività in una tappa, con una ricerca facoltativa ("museo", "cucina"…)
+    async activities(trip, i = 0, text = '') {
+      const { stop, checkIn, checkOut } = stay(trip, hotelKind(i));
+      const params = { cityName: searchName(stop), startDate: checkIn, endDate: checkOut, text };
+      const res = await load(`act:${JSON.stringify(params)}`, 'activities', params);
       return res?.items || null;
     }
   };

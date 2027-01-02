@@ -13,7 +13,7 @@ import {
 import { addDaysIso } from './italianCalendar.js';
 import * as cloud from './supabaseClient.js';
 import { disablePush, enablePush, pushStatus } from './push.js';
-import { homeView, tripView } from './ui/views.js';
+import { homeView, tripView, tripText } from './ui/views.js';
 import {
   accountSheet, addItemSheet, budgetSheet, citiesSheet, datesSheet, editItemSheet, groupSheet, legSheet, mergeStops, placeSheet, quoteSheet, routeSheet
 } from './ui/sheets.js';
@@ -252,6 +252,18 @@ const actions = {
   'open-hotel': (kind) => openQuote(kind || 'hotel'),
   'add-item': () => addItemSheet({ getTrip: tripNow, quotes, actions: tripActions }),
   'edit-item': (id) => editItemSheet({ getTrip: tripNow, id, actions: tripActions }),
+  shorter: (hours) => tripActions.setFilters({ hours: Number(hours) }),
+  async share() {
+    const trip = tripNow();
+    const text = tripText(trip);
+    try {
+      if (navigator.share) return await navigator.share({ title: tripName(trip), text });
+      await navigator.clipboard.writeText(text);
+      toast('Riepilogo copiato: incollalo in chat.');
+    } catch (err) {
+      if (err?.name !== 'AbortError') toast('Non riesco a condividere il riepilogo.');
+    }
+  },
   'delete-trip'() {
     const trip = store.remove(currentId());
     location.hash = '#/';

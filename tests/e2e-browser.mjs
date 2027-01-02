@@ -373,6 +373,9 @@ async function runBrowserE2ETests() {
     const costsUI = await step('attività, spese, budget, prenotazione', `
       const start = total();
       await tap('[data-do="add-item"]'); await wait(() => $('[data-add="a1"]'), 'attività');
+      type('#actText', 'tram'); $('#actSearch').requestSubmit(); await wait(() => __mock.calls.at(-1).params.text === 'tram' && $('[data-add="a1"]'), 'ricerca attività');
+      const links = $$('#sheet a').map((a) => a.hostname), actFits = $('#sheet').scrollWidth <= innerWidth;
+      $('#actDay').value = '1'; $('#actDay').dispatchEvent(new Event('change', { bubbles: true }));
       await tap('[data-add="a1"]');
       const afterActivity = total();
       await tap('[data-val="own"]');
@@ -386,7 +389,13 @@ async function runBrowserE2ETests() {
       const hotelTag = $$('.row-tag')[1].textContent;
       const calls = __mock.calls.length; await tap('[data-do="refresh"]'); await idle();
       const hotelCalls = __mock.calls.slice(calls).filter((c) => c.action === 'hotels').length;
-      return { start, afterActivity, afterManual, error, budget, hotelTag, hotelCalls, end: total(), italics: $$('.row i').length, fits: noOverflow() };`);
+      let shared = ''; Object.defineProperty(navigator, 'share', { configurable: true, value: async (d) => { shared = d.text; } });
+      await tap('[data-do="share"]'); await wait(() => shared, 'condivisione');
+      const parts = $$('.breakdown dt').map((d) => d.textContent);
+      return { shared, parts, links, actFits, start, afterActivity, afterManual, error, budget, hotelTag, hotelCalls, end: total(), italics: $$('.row i').length, fits: noOverflow() };`);
+    assert.match(costsUI.shared, /^Lisbona, .*\n2 adulti\n\nVolo [\s\S]*Casa Alfama[\s\S]*Giro in tram 28[\s\S]*Totale/);
+    assert.deepEqual(costsUI.parts, ['Volo', 'Hotel', 'Attività']);
+    assert.deepEqual([costsUI.links, costsUI.actFits], [['www.getyourguide.com', 'www.viator.com'], true]);
     assert.equal(costsUI.afterActivity, costsUI.start + 40, '20 € a persona per 2');
     assert.ok(Math.abs(costsUI.afterManual - costsUI.afterActivity - 45.5) <= 1);
     assert.match(costsUI.error, /Scrivi/);
@@ -518,7 +527,7 @@ async function runBrowserE2ETests() {
         hotels: calls.filter((c) => c.action === 'hotels').map((c) => c.params.cityName), total: total(), flight: $('[data-do="open-flight"] .row-price').textContent, fits: noOverflow() };
       // Spostamenti: treno a mano, volo dalla ricerca
       await tap('[data-do="open-leg"][data-arg="1"]'); await wait(() => $('[data-ride]'), 'treni'); out.maps = $('.sheet-body a').href; out.ride = $('[data-ride]').innerText.replace(/\\s+/g, ' ');
-      await tap('[data-seg="mode"][data-val="bus"]'); await wait(() => /non c’è un bus/.test($('#sheet').innerText), 'nessun bus');
+      await tap('[data-seg="mode"][data-val="bus"]'); await wait(() => /non c’è un bus/.test($('#sheet').innerText), 'nessun bus'); await tap('#tryTrain'); await wait(() => $('[data-ride]'), 'treni al posto del bus');
       await tap('[data-seg="mode"][data-val="car"]'); await wait(() => $('[data-ride]'), 'auto'); out.car = $('[data-ride]').innerText.replace(/\\s+/g, ' ');
       await tap('[data-seg="mode"][data-val="train"]'); await wait(() => $('[data-ride]'), 'treni'); await tap('[data-ride]'); out.guess = $('#legPrice').value; out.legFits = $('#sheet').scrollWidth <= innerWidth;
       type('#legPrice', '240'); await tap('#legForm [type=submit]'); out.train = total() - out.total;

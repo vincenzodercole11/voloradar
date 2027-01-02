@@ -123,11 +123,18 @@ export const stopIndex = (kind) => Number(kind.slice(5)) || 0;
 export const hotelKind = (i) => (i ? `hotel${i}` : 'hotel');
 export const hotelKinds = (t) => stopsOf(t).map((_, i) => hotelKind(i));
 export const kindsOf = (t) => ['flight', ...hotelKinds(t)];
+// Giorni passati in volo: l'albergo serve solo dall'arrivo (almeno una notte resta sempre)
+export function lateDays(t) {
+  const out = currentQuote(t, 'flight')?.item?.outbound;
+  if (!out) return 0;
+  const late = out.departureDate && out.arrivalDate ? daysBetween(out.departureDate, out.arrivalDate) : Number(Boolean(out.nextDay));
+  return clamp(late, 0, stopsOf(t)[0].nights - 1);
+}
 export function stay(t, kind) {
   const stops = stopsOf(t);
   const i = stopIndex(kind);
-  const checkIn = addDaysIso(t.dep, stops.slice(0, i).reduce((n, s) => n + s.nights, 0));
-  return { stop: stops[i], checkIn, checkOut: addDaysIso(checkIn, stops[i].nights) };
+  const start = addDaysIso(t.dep, stops.slice(0, i).reduce((n, s) => n + s.nights, 0));
+  return { stop: stops[i], checkIn: i ? start : addDaysIso(start, lateDays(t)), checkOut: addDaysIso(start, stops[i].nights) };
 }
 
 const sameCity = (a, b) => (a.query || a.city) === (b.query || b.city);
@@ -247,6 +254,24 @@ export function withScanRow(trip, dep, items, at = Date.now()) {
   };
 }
 
+export const HOURS = [2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 30];
+// Il volo più economico è molto lungo? Il limite di ore che lo accorcia di almeno un quarto con la minima spesa in più
+export function shorterFlight(trip) {
+  const q = currentQuote(trip, 'flight');
+  const row = scanRows(trip)[trip.dep];
+  if (!row || !q?.item || q.booked || q.mode !== 'auto') return null;
+  const [price, , now] = summary(q.item);
+  if (!now || now < 12 * 60) return null;
+  let best = null;
+  for (const hours of HOURS) {
+    if (hours * 60 > now * 0.75) break;
+    const offer = row.offers.find((o) => passes({ ...filtersOf(trip), hours }, o));
+    const extra = offer && offer[0] - price;
+    if (extra > 0 && (!best || extra < best.extra)) best = { hours, extra, now };
+  }
+  return best;
+}
+
 export const rowPrice = (trip, row) => row?.offers.find((o) => passes(filtersOf(trip), o))?.[0] ?? null;
 
 export const itemKey = (kind, item) =>
@@ -273,6 +298,10 @@ export function applyResults(trip, kind, items, at = Date.now()) {
       : { ...live, missing: true, checkedAt: at };
     return { ...trip, [kind]: next };
   }
+
+  // Cambiano le notti ma l'albergo scelto c'è ancora: la scelta resta, con il prezzo nuovo
+  const kept = kind !== 'flight' && !live && prev?.mode === 'pin' && prev.item && items.find((i) => itemKey(kind, i) === itemKey(kind, prev.item));
+  if (kept) return pinItem(trip, kind, kept, at);
 
   const best = cheapest(eligible(trip, kind, items));
   const history = live?.history || [];

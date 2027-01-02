@@ -402,45 +402,43 @@ async function handleHotels(token: string, params: any) {
   return inCity.length >= 3 ? inCity : hotels;
 }
 
+// "1.5 Hours", "2 Hours 30 Minutes", "45 Minutes", "3 Days"
+function parseHours(text: unknown): number | null {
+  const s = String(text || "");
+  const n = (unit: string) => Number(s.match(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*${unit}`, "i"))?.[1] || 0);
+  return n("day") * 24 + n("h(?:ou)?r") + n("min") / 60 || null;
+}
+
 async function handleActivities(token: string, params: any) {
-  const { cityCode, cityName, startDate } = params;
-  const searchTerm = cityName || cityCode;
-  const locRes = await rsPost("/mcp/activity/locations", token, { searchTerm }, "USD");
-  const locs = Array.isArray(locRes?.result)
-    ? locRes.result
-    : locRes?.result?.locations || locRes?.locations || [];
-  const firstLoc = Array.isArray(locs) ? locs[0] : null;
-  const destination = Number(firstLoc?.destinationId || firstLoc?.id || 0);
-  if (!destination) return [];
+  const name = String(params.cityName || params.cityCode || "").split(",")[0].trim();
+  const country = String(params.cityName || "").split(",").slice(1).join(",").trim();
+  const locRes = await rsPost("/mcp/activity/locations", token, { searchTerm: name }, "USD");
+  const places = (Array.isArray(locRes?.result) ? locRes.result : []).filter((l: any) => l?.type === "destination" && l.destinationId);
+  const same = places.filter((l: any) => String(l.name).toLowerCase() === name.toLowerCase());
+  const place = same.find((l: any) => l.destinationName === country) || same[0] || places[0];
+  if (!place) return [];
 
-  const actRes = await rsPost(
-    "/mcp/activity/search",
-    token,
-    {
-      destination,
-      startDate: startDate || new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
-      page: 1,
-      limit: 15,
-    },
-    "USD",
-  );
-
-  const rawActs = Array.isArray(actRes?.result?.result)
-    ? actRes.result.result
-    : actRes?.result?.activities || actRes?.result?.products || actRes?.result || [];
-  const list = Array.isArray(rawActs) ? rawActs : [];
-
-  return list.slice(0, 15).map((a: any, idx: number) => ({
-    id: String(a.activityCode || a.productCode || a.id || `rs-act-${idx}`),
-    cityCode,
-    cityName: searchTerm,
-    providerName: "RouteStack Live",
-    title: a.title || a.name || `Esperienza a ${searchTerm}`,
-    category: a.category || "Tour guidati",
-    durationHours: Number(a.durationHours) || null,
-    price: Math.round(Number(a.price?.amount ?? a.fromPrice ?? a.price ?? 0) * USD_TO_EUR) || null,
+  // The older "/activity/search" always answers "no data found"
+  const startDate = params.startDate || new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+  const text = String(params.text || "").slice(0, 60).trim();
+  const res = await rsPost("/mcp/activity/search-v2", token, {
+    destination: Number(place.destinationId),
+    startDate,
+    endDate: params.endDate || startDate,
+    page: 1,
+    limit: 24,
+    ...(text ? { searchTerm: text } : {}),
+  }, "USD");
+  const list = Array.isArray(res?.result?.activities) ? res.result.activities : [];
+  return list.filter((a: any) => a?.activityCode && a.title).map((a: any) => ({
+    id: String(a.activityCode),
+    title: String(a.title),
+    price: Math.round(Number(a.ourPrice ?? a.pricing?.fromPrice ?? 0) * USD_TO_EUR) || null,
+    durationHours: parseHours(a.duration),
     rating: Number(a.rating) || null,
-    skipLine: Boolean(a.skipTheLine ?? a.skipLine),
+    reviews: Number(a.reviewCount) || null,
+    freeCancellation: Boolean(a.freeCancellation),
+    image: a.thumbnailHiResURL || a.thumbnailURL || null,
   }));
 }
 

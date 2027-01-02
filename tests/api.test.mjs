@@ -204,6 +204,17 @@ const tests = {
     const shorter = T.setDates(t, { dep, ret: addDaysIso(dep, 5) });
     assert.equal(T.stopsOf(shorter).reduce((n, s) => n + s.nights, 0), 5);
     assert.equal(T.stay(shorter, 'hotel2').checkOut, shorter.ret);
+    // Volo che atterra il giorno dopo: il primo albergo parte dall'arrivo, e la scelta dell'utente resta
+    const long = { ...flight('N', 900), outbound: { ...leg(1), departureDate: dep, arrivalDate: addDaysIso(dep, 1), durationMinutes: 2300 } };
+    let n = T.pinItem(t, 'hotel', { id: 'x', price: 90 });
+    n = T.applyResults({ ...n, flight: null }, 'flight', [long], 2);
+    assert.deepEqual([T.stay(n, 'hotel').checkIn, T.stay(n, 'hotel').checkOut, T.stay(n, 'hotel1').checkIn], [addDaysIso(dep, 1), addDaysIso(dep, 3), addDaysIso(dep, 3)]);
+    assert.equal(T.currentQuote(n, 'hotel'), null, 'prezzo dell’albergo da ricercare');
+    n = T.applyResults(n, 'hotel', [{ id: 'y', price: 10 }, { id: 'x', price: 60 }], 3);
+    assert.deepEqual([n.hotel.mode, n.hotel.item.price], ['pin', 60]);
+    const quick = { ...flight('Q', 1000), outbound: { ...leg(1), durationMinutes: 900 } };
+    assert.deepEqual(T.shorterFlight(T.withScanRow(n, dep, [long, quick])), { hours: 16, extra: 100, now: 2300 });
+    assert.equal(T.shorterFlight(T.withScanRow(n, dep, [long])), null);
     // Cloud, più Paesi, e ritorno a una sola meta
     const copy = T.fromRow(JSON.parse(JSON.stringify(T.toRow(t, 'u', jobs))), placeFrom);
     assert.deepEqual(copy.route, t.route);

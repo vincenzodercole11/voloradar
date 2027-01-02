@@ -5,10 +5,10 @@ import { DAY_PARTS, estimate } from '../ground.js';
 import { googleFlightsUrl } from '../googleFlights.js';
 import { MONTHS, dateRange, dayMonth, euro, groupText, plural, weekday } from './format.js';
 import { addDaysIso, getItalianHolidaysMap, getItalianRedDayInfo } from '../italianCalendar.js';
-import { findAirports, stripAccents } from '../airports.js';
+import { findAirports, searchName, stripAccents } from '../airports.js';
 import { findCountries } from '../countries.js';
 import {
-  NO_FILTERS, currentQuote, daysBetween, eligible, filtersOf, fitNights, hasFilters, hotelKind, isOpenJaw, itemKey, legTo, moveNight, newId, nights, normalizeGroup,
+  HOURS, NO_FILTERS, currentQuote, daysBetween, eligible, filtersOf, fitNights, hasFilters, hotelKind, isOpenJaw, itemKey, legTo, moveNight, newId, nights, normalizeGroup,
   returnFrom, roomsFor, stay, stopsOf, todayIso, trend
 } from '../core/trip.js';
 
@@ -251,7 +251,8 @@ export function legSheet({ getTrip, index, quotes, ground, onSave }) {
   const rideList = () => {
     if (!rides) return html`<p class="muted loading" role="status">Cerco gli orari</p>`;
     if (ridesFailed) return html`<p>Gli orari non rispondono.</p><button type="button" class="btn" id="retryRides">Riprova</button>`;
-    if (!rides.length) return html`<p class="muted">${mode === 'car' ? 'Nessun percorso trovato in auto.' : `Negli orari pubblici non c’è ${mode === 'bus' ? 'un bus' : 'un treno'} per questa tratta. Prova su Google Maps.`}</p>`;
+    if (!rides.length) return html`<p class="muted">${mode === 'car' ? 'Nessun percorso trovato in auto.' : `Negli orari pubblici non c’è ${mode === 'bus' ? 'un bus' : 'un treno'} per questa tratta.`}</p>
+      ${mode === 'bus' ? html`<button type="button" class="btn" id="tryTrain">Vedi i treni</button>` : ''}`;
     return html`${ridesDay !== day ? html`<p class="muted">Gli orari del ${dayMonth(day)} non sono ancora usciti: questi sono del ${weekday(ridesDay)} ${dayMonth(ridesDay)}.</p>` : ''}
       <ul class="options">${rides.map((o, i) => {
         const cost = mode === 'train' ? estimate(from, to, o, group) : null;
@@ -295,15 +296,17 @@ export function legSheet({ getTrip, index, quotes, ground, onSave }) {
         ${saved ? html`<button type="button" class="link danger" id="legClear">Togli lo spostamento</button>` : ''}
       </div>`,
     bind(el) {
-      on(el, '[data-seg="mode"]', 'click', (b) => {
-        if (mode === b.dataset.val) return;
-        mode = b.dataset.val;
+      const setMode = (next) => {
+        if (mode === next) return;
+        mode = next;
         pick = null;
         if (guess) { price = ''; guess = false; }
         if (mode !== 'flight') loadRides();
         else if (!flights) load();
         sheet.draw();
-      });
+      };
+      on(el, '[data-seg="mode"]', 'click', (b) => setMode(b.dataset.val));
+      on(el, '#tryTrain', 'click', () => setMode('train'));
       on(el, '[data-seg="hour"]', 'click', (b) => { hour = Number(b.dataset.val); loadRides(); sheet.draw(); });
       on(el, '#retryRides', 'click', () => { loadRides(); sheet.draw(); });
       on(el, '#legPrice', 'input', (i) => { price = i.value; guess = false; });
@@ -478,7 +481,6 @@ function googleLink(trip, kind) {
   });
 }
 
-const HOURS = [2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 30];
 function filtersBox(trip, open) {
   const f = filtersOf(trip);
   const night = (name, label, value) => html`<p class="field-label">${label}</p>
@@ -695,44 +697,89 @@ function bindItemForm(el, base, save) {
   });
 }
 
+const ACTIVITY_SITES = [
+  ['GetYourGuide', (q) => `https://www.getyourguide.com/s/?q=${encodeURIComponent(q)}`],
+  ['Viator', (q) => `https://www.viator.com/searchResults/all?text=${encodeURIComponent(q)}`]
+];
+const hoursText = (h) => h && (h < 1 ? `${Math.round(h * 60)} min` : h >= 24 ? plural(Math.round(h / 24), 'giorno', 'giorni') : h === 1 ? '1 ora' : `${String(Math.round(h * 10) / 10).replace('.', ',')} ore`);
+
 export function addItemSheet({ getTrip, quotes, actions }) {
   let tab = 'find';
   let found = null;
   let failed = false;
+  let index = 0;
+  let text = '';
+  let day = '';
+  const stops = stopsOf(getTrip());
   const load = async () => {
+    const asked = `${index}|${text}`;
     found = null;
     failed = false;
-    found = await quotes.activities(getTrip());
-    failed = !found;
+    const res = await quotes.activities(getTrip(), index, text);
+    if (asked !== `${index}|${text}`) return;
+    found = res;
+    failed = !res;
     if (tab === 'find') sheet.draw();
+  };
+  // I giorni passati in quella città, contati dalla partenza
+  const daysHere = (trip) => {
+    const { checkIn, checkOut } = stay(trip, hotelKind(index));
+    const first = daysBetween(trip.dep, checkIn);
+    return Array.from({ length: daysBetween(checkIn, checkOut) + 1 }, (_, n) => first + n);
+  };
+  const results = (trip) => {
+    if (failed) return html`<p>Non riesco a caricare le attività. Puoi aggiungerle a mano da “Scrivi tu”.</p><button type="button" class="btn" id="retry">Riprova</button>`;
+    if (!found) return html`<p class="muted loading" role="status">Cerco attività</p>`;
+    if (!found.length) return html`<p class="muted">${text ? `Nessun risultato per “${text}”.` : 'Nessuna attività trovata per questa meta.'}</p>`;
+    return html`<ul class="options">${found.map((a) => {
+      const added = trip.items.some((i) => i.ref === String(a.id));
+      return html`<li class="activity">
+        ${/^https:/.test(a.image || '') ? html`<img src="${a.image}" alt="" loading="lazy" referrerpolicy="no-referrer" width="72" height="72" />` : html`<span class="no-image"></span>`}
+        <div><span class="row-title">${a.title}</span>
+          <span class="muted row-sub">${[hoursText(a.durationHours), a.rating && `★ ${String(a.rating).replace('.', ',')}${a.reviews ? ` (${a.reviews.toLocaleString('it-IT')})` : ''}`, a.freeCancellation && 'cancellazione gratuita'].filter(Boolean).join(' · ')}</span>
+          <span class="activity-foot"><span>${a.price ? html`<b>da ${euro(a.price)}</b> <span class="muted">a persona</span>` : html`<span class="muted">prezzo da verificare</span>`}</span>
+          <button type="button" class="link" data-add="${a.id}" data-key="add-${a.id}" aria-label="${added ? 'Togli' : 'Aggiungi'} ${a.title}">${added ? 'Togli' : 'Aggiungi'}</button></span></div></li>`;
+    })}</ul>`;
+  };
+  const finder = (trip) => {
+    const query = [text, searchName(stops[index])].filter(Boolean).join(' ');
+    return html`
+      ${stops.length > 1 ? html`<label class="field-label" for="actCity">Città</label>
+        <select class="input" id="actCity" data-key="actCity">${stops.map((s, i) => html`<option value="${i}" ${i === index ? html`selected` : ''}>${s.city}</option>`)}</select>` : ''}
+      <form id="actSearch" class="search" role="search">
+        <input class="input" id="actText" type="search" enterkeyhint="search" autocomplete="off" maxlength="60" aria-label="Cerca un’attività a ${stops[index].city}" placeholder="Museo, tour, cucina…" value="${text}" />
+        <button type="submit" class="btn">Cerca</button></form>
+      <label class="field-label" for="actDay">Aggiungi al giorno</label>
+      <select class="input" id="actDay" data-key="actDay"><option value="">Decido dopo</option>
+        ${daysHere(trip).map((d) => html`<option value="${d}" ${String(d) === day ? html`selected` : ''}>${weekday(addDaysIso(trip.dep, d))} ${dayMonth(addDaysIso(trip.dep, d))}</option>`)}</select>
+      ${results(trip)}
+      <p class="muted">Cerca anche su ${ACTIVITY_SITES.map(([name, url], i) => html`${i ? ' o ' : ''}<a class="link" href="${url(query)}" target="_blank" rel="noopener noreferrer">${name}</a>`)}, poi aggiungi il prezzo da “Scrivi tu”.</p>`;
   };
   const sheet = openSheet({
     view() {
       const trip = getTrip();
-      return html`${head('Aggiungi')}
+      return html`${head('Attività e spese')}
         <div class="sheet-body">
-          ${segmented('tab', 'Origine', [['find', `Idee a ${stopsOf(trip)[0].city}`], ['own', 'Scrivi tu']], tab)}
-          ${tab === 'own' ? itemForm(trip, { title: '', price: 0, per: 'person', day: null }, 'Aggiungi')
-            : failed ? html`<p>Non riesco a caricare le attività. Puoi aggiungerle a mano da “Scrivi tu”.</p><button type="button" class="btn" id="retry">Riprova</button>`
-            : !found ? html`<p class="muted loading" role="status">Cerco attività</p>`
-            : !found.length ? html`<p class="muted">Nessuna attività trovata per questa meta.</p>`
-            : html`<ul class="options">${found.map((a) => {
-                const added = trip.items.some((i) => i.ref === String(a.id));
-                return html`<li class="option-split"><div class="option">
-                  <span class="row-title">${a.title}</span><span class="row-price">${a.price ? euro(a.price) : ''}</span>
-                  <span class="muted row-sub">${[a.durationHours && `${String(a.durationHours).replace('.', ',')} ore`, a.price ? 'a persona' : 'prezzo da verificare'].filter(Boolean).join(' · ')}</span></div>
-                  <button type="button" class="link" data-add="${a.id}" data-key="add-${a.id}" aria-label="${added ? 'Togli' : 'Aggiungi'} ${a.title}">${added ? 'Togli' : 'Aggiungi'}</button></li>`;
-              })}</ul>`}
+          ${segmented('tab', 'Origine', [['find', 'Idee'], ['own', 'Scrivi tu']], tab)}
+          ${tab === 'own' ? itemForm(trip, { title: '', price: 0, per: 'person', day: day === '' ? null : Number(day) }, 'Aggiungi') : finder(trip)}
         </div>`;
     },
     bind(el) {
       on(el, '[data-seg="tab"]', 'click', (b) => { tab = b.dataset.val; sheet.draw(); });
+      on(el, '.activity img', 'error', (i) => {
+        const blank = document.createElement('span');
+        blank.className = 'no-image';
+        i.replaceWith(blank);
+      });
+      on(el, '#actCity', 'change', (s) => { index = Number(s.value); day = ''; load(); sheet.draw(); });
+      on(el, '#actDay', 'change', (s) => { day = s.value; });
+      on(el, '#actSearch', 'submit', (f, e) => { e.preventDefault(); text = f.querySelector('input').value.trim(); load(); sheet.draw(); });
       on(el, '#retry', 'click', () => { load(); sheet.draw(); });
       on(el, '[data-add]', 'click', (b) => {
         const a = found.find((x) => String(x.id) === b.dataset.add);
         const existing = getTrip().items.find((i) => i.ref === String(a.id));
         if (existing) actions.removeItem(existing.id);
-        else actions.saveItem({ id: newId(), ref: String(a.id), title: a.title, price: a.price || 0, per: 'person', day: null });
+        else actions.saveItem({ id: newId(), ref: String(a.id), title: a.title, price: a.price || 0, per: 'person', day: day === '' ? null : Number(day) });
         sheet.draw();
       });
       if (tab === 'own') bindItemForm(el, { id: newId() }, (item) => { actions.saveItem(item); sheet.close(); });
