@@ -1,12 +1,14 @@
 import { html } from './html.js';
 import { openSheet } from './sheet.js';
-import { ICONS, filterText, legText } from './views.js';
+import { ICONS, filterText, legLines, rideText } from './views.js';
+import { DAY_PARTS, estimate } from '../ground.js';
+import { googleFlightsUrl } from '../googleFlights.js';
 import { MONTHS, dateRange, dayMonth, euro, groupText, plural, weekday } from './format.js';
 import { addDaysIso, getItalianHolidaysMap, getItalianRedDayInfo } from '../italianCalendar.js';
 import { findAirports, stripAccents } from '../airports.js';
 import { findCountries } from '../countries.js';
 import {
-  NO_FILTERS, currentQuote, daysBetween, eligible, filtersOf, fitNights, hasFilters, isOpenJaw, itemKey, legTo, moveNight, newId, nights, normalizeGroup,
+  NO_FILTERS, currentQuote, daysBetween, eligible, filtersOf, fitNights, hasFilters, hotelKind, isOpenJaw, itemKey, legTo, moveNight, newId, nights, normalizeGroup,
   returnFrom, roomsFor, stay, stopsOf, todayIso, trend
 } from '../core/trip.js';
 
@@ -215,7 +217,9 @@ export function routeSheet({ dep, stops: initial, returnFirst = false, onSave, o
 }
 // Come si va da una tappa alla successiva
 export const MODES = { train: 'Treno', bus: 'Bus', car: 'Auto', flight: 'Volo' };
-export function legSheet({ getTrip, index, quotes, onSave }) {
+export function legSheet({ getTrip, index, quotes, ground, onSave }) {
+  const { group } = getTrip();
+  const day = stay(getTrip(), hotelKind(index)).checkIn;
   const stops = stopsOf(getTrip());
   const [from, to] = [stops[index - 1], stops[index]];
   const canFly = from.gate && to.gate && from.gate.iata !== to.gate.iata;
@@ -223,6 +227,40 @@ export function legSheet({ getTrip, index, quotes, onSave }) {
   let mode = saved?.mode || (canFly && from.country !== to.country ? 'flight' : 'train');
   let flights = null;
   let failed = false;
+  // Treni, bus e auto
+  let hour = 8;
+  let rides = null;
+  let ridesDay = day;
+  let ridesFailed = false;
+  let pick = saved?.ride && saved.day === day ? saved.ride : null;
+  let price = saved && saved.mode !== 'flight' && saved.price ? String(saved.price) : '';
+  let guess = Boolean(saved?.approx);
+  const sameRide = (a, b) => Boolean(a && b) && a.name === b.name && a.dep === b.dep;
+  async function loadRides() {
+    const asked = `${mode}${hour}`;
+    rides = null;
+    ridesFailed = false;
+    let res = null;
+    try { res = await ground(from, to, mode, day, hour); } catch { /* servizio non raggiungibile */ }
+    if (asked !== `${mode}${hour}`) return;
+    rides = res?.options || [];
+    ridesDay = res?.day || day;
+    ridesFailed = !res;
+    sheet.draw();
+  }
+  const rideList = () => {
+    if (!rides) return html`<p class="muted loading" role="status">Cerco gli orari</p>`;
+    if (ridesFailed) return html`<p>Gli orari non rispondono.</p><button type="button" class="btn" id="retryRides">Riprova</button>`;
+    if (!rides.length) return html`<p class="muted">${mode === 'car' ? 'Nessun percorso trovato in auto.' : `Negli orari pubblici non c’è ${mode === 'bus' ? 'un bus' : 'un treno'} per questa tratta. Prova su Google Maps.`}</p>`;
+    return html`${ridesDay !== day ? html`<p class="muted">Gli orari del ${dayMonth(day)} non sono ancora usciti: questi sono del ${weekday(ridesDay)} ${dayMonth(ridesDay)}.</p>` : ''}
+      <ul class="options">${rides.map((o, i) => {
+        const cost = mode === 'train' ? estimate(from, to, o.fast, group) : null;
+        const active = sameRide(o, pick);
+        return html`<li><button type="button" class="option ${active ? 'is-active' : ''}" data-ride="${i}" data-key="ride-${i}" aria-pressed="${active ? 'true' : 'false'}">
+          <span class="row-title">${o.name}</span><span class="row-price">${cost ? `circa ${euro(cost)}` : ''}</span>
+          <span class="muted row-sub">${rideText(o)}</span></button></li>`;
+      })}</ul>`;
+  };
   async function load() {
     flights = null;
     failed = false;
@@ -236,46 +274,64 @@ export function legSheet({ getTrip, index, quotes, onSave }) {
     if (!flights.length) return html`<p class="muted">Nessun volo per questa data.</p>`;
     return html`<ul class="options">${flights.map((f) => html`<li><button type="button" class="option" data-opt="${itemKey('flight', f)}">
       <span class="row-title">${f.airlineName}</span><span class="row-price">${euro(f.price)}</span>
-      <span class="muted row-sub">${legText(f.outbound)}</span></button></li>`)}</ul>`;
+      <span class="muted row-sub">${legLines(f.outbound, day)}</span></button></li>`)}</ul>`;
   };
   const maps = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(from.query)}&destination=${encodeURIComponent(to.query)}`;
   const sheet = openSheet({
     view: () => html`${head(`${from.city} → ${to.city}`)}
       <div class="sheet-body">
+        <p class="muted">${weekday(day)} ${dayMonth(day)}, ${groupText(group)}</p>
         ${segmented('mode', 'Mezzo', Object.entries(MODES).filter(([m]) => m !== 'flight' || canFly), mode)}
         ${mode === 'flight' ? flightList() : html`
-          <a class="btn" href="${maps}&travelmode=${mode === 'car' ? 'driving' : 'transit'}" target="_blank" rel="noopener noreferrer">Percorso e orari su Google Maps${ICONS.out}</a>
+          ${mode === 'car' ? '' : segmented('hour', 'Partenza', Object.entries(DAY_PARTS), hour)}
+          ${rideList()}
+          <a class="link" href="${maps}&travelmode=${mode === 'car' ? 'driving' : 'transit'}" target="_blank" rel="noopener noreferrer">Percorso su Google Maps</a>
           <form id="legForm" novalidate>
             <label class="field-label" for="legPrice">Costo per tutto il gruppo, in euro</label>
-            <input class="input" id="legPrice" inputmode="decimal" autocomplete="off" placeholder="Se lo sai già" value="${saved?.mode === mode && saved.price ? saved.price : ''}" />
+            <input class="input" id="legPrice" inputmode="decimal" autocomplete="off" placeholder="Se lo sai già" value="${price}" />
+            ${guess && price ? html`<p class="muted">Prezzo indicativo della tariffa normale: correggilo quando compri i biglietti.</p>` : ''}
             <button type="submit" class="btn btn-main">Salva</button>
           </form>`}
         ${saved ? html`<button type="button" class="link danger" id="legClear">Togli lo spostamento</button>` : ''}
       </div>`,
     bind(el) {
       on(el, '[data-seg="mode"]', 'click', (b) => {
+        if (mode === b.dataset.val) return;
         mode = b.dataset.val;
-        if (mode === 'flight' && !flights) load();
+        pick = null;
+        if (guess) { price = ''; guess = false; }
+        if (mode !== 'flight') loadRides();
+        else if (!flights) load();
+        sheet.draw();
+      });
+      on(el, '[data-seg="hour"]', 'click', (b) => { hour = Number(b.dataset.val); loadRides(); sheet.draw(); });
+      on(el, '#retryRides', 'click', () => { loadRides(); sheet.draw(); });
+      on(el, '#legPrice', 'input', (i) => { price = i.value; guess = false; });
+      on(el, '[data-ride]', 'click', (b) => {
+        pick = rides[Number(b.dataset.ride)];
+        const cost = mode === 'train' ? estimate(from, to, pick.fast, group) : null;
+        if (!price || guess) { price = cost ? String(cost) : ''; guess = Boolean(cost); }
         sheet.draw();
       });
       on(el, '#retry', 'click', () => { load(); sheet.draw(); });
       on(el, '[data-opt]', 'click', (b) => {
         const flight = flights.find((f) => itemKey('flight', f) === b.dataset.opt);
-        onSave({ mode, price: flight.price, flight });
+        onSave({ mode, price: flight.price, flight, day });
         sheet.close();
       });
       on(el, '#legClear', 'click', () => { onSave(null); sheet.close(); });
       on(el, '#legForm', 'submit', (f, e) => {
         e.preventDefault();
         const input = f.querySelector('input');
-        const price = input.value.trim() ? parseAmount(input.value) : null;
-        if (input.value.trim() && price === null) return fieldError(input, 'Scrivi un importo, per esempio 120');
-        onSave({ mode, price });
+        const amount = input.value.trim() ? parseAmount(input.value) : null;
+        if (input.value.trim() && amount === null) return fieldError(input, 'Scrivi un importo, per esempio 120');
+        onSave({ mode, price: amount, approx: guess, ride: pick, day });
         sheet.close();
       });
     }
   });
   if (mode === 'flight') load();
+  else loadRides();
   return sheet;
 }
 
@@ -414,10 +470,12 @@ export function groupSheet({ store, selected, onPick }) {
 // ---------- Volo e hotel ----------
 function googleLink(trip, kind) {
   if (kind !== 'flight') return `https://www.google.com/travel/search?q=${encodeURIComponent(`hotel ${stay(trip, kind).stop.city}`)}&hl=it`;
-  const q = isOpenJaw(trip)
-    ? `Flights from ${trip.origin.iata} to ${trip.destination.iata} on ${trip.dep} and from ${returnFrom(trip).iata} to ${trip.origin.iata} on ${trip.ret}`
-    : `Flights to ${trip.destination.iata} from ${trip.origin.iata} on ${trip.dep} through ${trip.ret}`;
-  return `https://www.google.com/travel/flights?q=${encodeURIComponent(q)}&curr=EUR&hl=it`;
+  return googleFlightsUrl({
+    legs: [[trip.dep, trip.origin.iata, trip.destination.iata], [trip.ret, returnFrom(trip).iata, trip.origin.iata]],
+    adults: trip.group.adults,
+    children: trip.group.childrenAges.length,
+    cabin: trip.cabin
+  });
 }
 
 const HOURS = [2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 30];
@@ -444,6 +502,7 @@ function historyChart(history, tr) {
   const t0 = history[0].at;
   const time = history[history.length - 1].at - t0 || 1;
   const points = history.map((p) => `${(((p.at - t0) / time) * 100).toFixed(1)},${(36 - ((p.price - tr.min) / span) * 32).toFixed(1)}`).join(' ');
+  if (max === tr.min) return html`<p class="muted">Prezzo stabile a ${euro(max)} dal ${dayMonth(todayIso(new Date(tr.since)))}</p>`;
   const label = `${plural(tr.count, 'rilevazione', 'rilevazioni')} dal ${dayMonth(todayIso(new Date(tr.since)))}`;
   return html`<figure class="history">
     <svg viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label="${label}: da ${euro(prices[0])} a ${euro(prices[prices.length - 1])}"><polyline points="${points}"/></svg>
@@ -483,6 +542,7 @@ export function quoteSheet({ kind, getTrip, quotes, actions }) {
       const tr = trend(q);
       return html`${head(isFlight ? 'Volo' : trip.route ? `Hotel a ${stay(trip, kind).stop.city}` : 'Hotel')}
         <div class="sheet-body">
+          <p class="muted">${summary(trip)}</p>
           ${q?.booked ? bookedBox(q) : html`
             ${isFlight
               ? html`${segmented('cabin', 'Classe', [['ECONOMY', 'Economy'], ['PREMIUM_ECONOMY', 'Premium'], ['BUSINESS', 'Business'], ['FIRST', 'First']], trip.cabin)}
@@ -527,10 +587,18 @@ export function quoteSheet({ kind, getTrip, quotes, actions }) {
     }
   });
 
+  function summary(trip) {
+    if (!isFlight) {
+      const { checkIn, checkOut } = stay(trip, kind);
+      return `${dateRange(checkIn, checkOut)}, ${groupText(trip.group)}`;
+    }
+    const back = isOpenJaw(trip) ? `, ritorno da ${returnFrom(trip).city}` : ' e ritorno';
+    return `${trip.origin.city} → ${trip.destination.city}${back}. ${dateRange(trip.dep, trip.ret)}, ${groupText(trip.group)}`;
+  }
   const bookedBox = (q) => html`
     <p class="big">${euro(q.item.price)}</p>
     <p>${(isFlight ? q.item.airlineName : q.item.name) || 'Prezzo inserito da te'}</p>
-    ${q.item.outbound ? html`<p class="muted">${legText(q.item.outbound)}</p>` : ''}
+    ${q.item.outbound ? html`<p class="muted">${legLines(q.item.outbound, getTrip().dep)}</p>${q.item.inbound ? html`<p class="muted">${legLines(q.item.inbound, getTrip().ret)}</p>` : ''}` : ''}
     <p class="muted">Prenotato: il prezzo è bloccato e non viene più controllato.</p>
     <button type="button" class="btn" id="unbook">Annulla prenotazione e torna a cercare</button>`;
 
@@ -569,7 +637,7 @@ export function quoteSheet({ kind, getTrip, quotes, actions }) {
           return html`<li><button type="button" class="option ${active ? 'is-active' : ''}" data-opt="${key}" aria-pressed="${active ? 'true' : 'false'}">
             <span class="row-title">${isFlight ? i.airlineName : i.name}</span><span class="row-price">${euro(i.price)}</span>
             ${isFlight
-              ? html`<span class="muted row-sub">${legText(i.outbound)}</span>${i.inbound ? html`<span class="muted row-sub">${legText(i.inbound)}</span>` : ''}`
+              ? html`<span class="muted row-sub">${legLines(i.outbound, trip.dep)}</span>${i.inbound ? html`<span class="muted row-sub">${legLines(i.inbound, trip.ret)}</span>` : ''}`
               : html`<span class="muted row-sub">${[i.rating && `voto ${String(i.rating).replace('.', ',')}`, i.area, i.breakfastIncluded && 'colazione', i.freeCancellation && 'cancellazione gratuita'].filter(Boolean).join(' · ')}</span>`}
           </button></li>`;
         })}

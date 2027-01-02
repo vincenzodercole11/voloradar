@@ -2,6 +2,7 @@
 import { search } from './api.js';
 import { placeFrom, searchName } from './airports.js';
 import { citiesOf, countryNamed, countryOf, customCity } from './countries.js';
+import { createGround } from './ground.js';
 import { createStore } from './core/store.js';
 import { createQuotes } from './core/quotes.js';
 import { createSync } from './core/sync.js';
@@ -27,6 +28,7 @@ let push = 'unsupported';
 
 const store = createStore(localStorage);
 const quotes = createQuotes({ store, search, onChange: requestRender });
+const ground = createGround();
 const sync = createSync({
   store,
   cloud,
@@ -244,7 +246,7 @@ const actions = {
   }),
   'edit-budget': () => budgetSheet({ trip: tripNow(), onSave: (budget) => change((t) => ({ ...t, budget })) }),
   'open-leg': (i) => legSheet({
-    getTrip: tripNow, index: Number(i), quotes, onSave: (leg) => change((t) => setLeg(t, Number(i), leg))
+    getTrip: tripNow, index: Number(i), quotes, ground, onSave: (leg) => change((t) => setLeg(t, Number(i), leg))
   }),
   'open-flight': () => openQuote('flight'),
   'open-hotel': (kind) => openQuote(kind || 'hotel'),

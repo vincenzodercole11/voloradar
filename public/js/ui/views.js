@@ -2,10 +2,11 @@
 import { html } from './html.js';
 import { ago, dateRange, dayMonth, duration, euro, groupText, plural, weekday } from './format.js';
 import {
-  candidateDates, costs, currentQuote, filtersOf, hasFilters, headcount, hotelKinds, itemTotal, kindsOf, nights, returnFrom, isOpenJaw,
+  candidateDates, costs, currentQuote, daysBetween, filtersOf, hasFilters, headcount, hotelKinds, itemTotal, kindsOf, nights, returnFrom, isOpenJaw,
   legTo, rowPrice, scanRows, stay, stopsOf, todayIso, trend, tripName
 } from '../core/trip.js';
 import { addDaysIso, getItalianRedDayInfo } from '../italianCalendar.js';
+import { placeFrom } from '../airports.js';
 
 const icon = (d) => html`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 export const ICONS = {
@@ -47,6 +48,7 @@ export function homeView({ trips, user }) {
       </div>
       <ul class="trip-list">${next.map(tripRow)}</ul>
       ${past.length ? html`<h2 class="label">Passati</h2><ul class="trip-list is-past">${past.map(tripRow)}</ul>` : ''}
+      <p class="muted credits">Orari di treni e bus da <a class="link" href="https://transitous.org/sources/" target="_blank" rel="noopener">Transitous</a>. <a class="link" href="https://github.com/vincenzodercole11/voloradar/issues" target="_blank" rel="noopener">Contatti</a></p>
     </main>`;
 }
 
@@ -199,9 +201,25 @@ export function filterText(trip) {
 
 export const stopsText = (leg) =>
   leg.stops ? `${plural(leg.stops, 'scalo', 'scali')}${leg.layovers?.length ? ` (${leg.layovers.join(', ')})` : ''}` : 'diretto';
+const plusDays = (leg) => (leg.departureDate && leg.arrivalDate ? daysBetween(leg.departureDate, leg.arrivalDate) : Number(Boolean(leg.nextDay)));
 export const legText = (leg) =>
-  [`${leg.departureTime}–${leg.arrivalTime}${leg.nextDay ? ' +1' : ''}`, leg.durationMinutes && duration(leg.durationMinutes), stopsText(leg), leg.overnight && 'di notte']
+  [`${leg.departureTime}–${leg.arrivalTime}${plusDays(leg) ? ` +${plusDays(leg)}` : ''}`, leg.durationMinutes && duration(leg.durationMinutes), stopsText(leg), leg.overnight && 'di notte']
     .filter(Boolean).join(' · ');
+
+const airportName = (iata) => {
+  const p = placeFrom(iata);
+  return p ? `${p.city.split(/[/(]/)[0].trim()} (${iata})` : iata;
+};
+// Giorno e città, poi orari e durata
+export const legLines = (leg, day) => html`
+  <span class="leg-where">${weekday(leg.departureDate || day)} ${dayMonth(leg.departureDate || day)}, ${airportName(leg.origin)} → ${airportName(leg.destination)}</span>
+  <span class="leg-when">${legText(leg)}</span>`;
+
+// "Nozomi 15 · 08:12–10:23 · 2h 11m · diretto"
+export const rideText = (o) => [
+  o.dep && `${o.dep}–${o.arr}${o.plus ? ` +${o.plus}` : ''}`, duration(o.minutes), o.km && `${o.km} km`,
+  o.dep && (o.changes ? plural(o.changes, 'cambio', 'cambi') : 'diretto')
+].filter(Boolean).join(' · ');
 
 function quoteRow(trip, kind, quotes, past) {
   const isFlight = kind === 'flight';
@@ -215,7 +233,7 @@ function quoteRow(trip, kind, quotes, past) {
   let price = '';
   if (item) {
     title = (kind === 'flight' ? item.airlineName : item.name) || name;
-    sub = item.manual ? name : kind === 'flight' ? legText(item.outbound) : [where ? 'Hotel' : item.area, item.breakfastIncluded && 'colazione inclusa'].filter(Boolean).join(' · ');
+    sub = item.manual ? name : kind === 'flight' ? html`${legLines(item.outbound, trip.dep)}${item.inbound ? legLines(item.inbound, trip.ret) : ''}` : [where ? 'Hotel' : item.area, item.breakfastIncluded && 'colazione inclusa'].filter(Boolean).join(' · ');
     price = euro(item.price);
   } else if (state === 'loading') sub = 'Cerco le offerte';
   else if (state === 'error') sub = 'Ricerca non riuscita: tocca per riprovare o inserire il prezzo';
@@ -224,7 +242,7 @@ function quoteRow(trip, kind, quotes, past) {
 
   const tag = q?.booked ? 'Prenotato' : q?.missing ? 'Non più in offerta' : q?.mode === 'auto' && item ? 'Il più economico' : q?.mode === 'pin' ? 'Scelto da te' : '';
   const tr = !q?.booked && trend(q);
-  if (isFlight && isOpenJaw(trip) && !item?.manual) sub = [sub, `ritorno da ${returnFrom(trip).city}`].filter(Boolean).join(' · ');
+  if (isFlight && isOpenJaw(trip) && (!item || item.manual)) sub = [sub, `ritorno da ${returnFrom(trip).city}`].filter(Boolean).join(' · ');
   return html`
     <button type="button" class="row" data-do="open-${isFlight ? 'flight' : 'hotel'}" data-arg="${kind}" data-key="open-${kind}">
       <span class="row-title">${title}</span><span class="row-price">${price}</span>
@@ -245,9 +263,9 @@ function itinerary(trip, quotes, past) {
       const leg = legTo(trip, i);
       return html`
         ${i ? html`<button type="button" class="row leg" data-do="open-leg" data-arg="${i}" data-key="leg-${i}">
-          <span class="row-title">${leg ? MODE_TEXT[leg.mode] : 'Scegli il mezzo'}</span><span class="row-price">${leg?.price ? euro(leg.price) : ''}</span>
-          <span class="muted row-sub">${stops[i - 1].city} → ${stop.city}, ${dayMonth(checkIn)}${leg?.flight ? ` · ${legText(leg.flight.outbound)}` : ''}</span>
-          <span class="row-tag muted">${leg && !leg.price ? 'costo da inserire' : ''}</span></button>` : ''}
+          <span class="row-title">${leg ? leg.ride?.name || MODE_TEXT[leg.mode] : 'Scegli il mezzo'}</span><span class="row-price">${leg?.price ? `${leg.approx ? 'circa ' : ''}${euro(leg.price)}` : ''}</span>
+          <span class="muted row-sub">${stops[i - 1].city} → ${stop.city}, ${dayMonth(checkIn)}${leg?.flight ? ` · ${legText(leg.flight.outbound)}` : leg?.ride ? ` · ${rideText(leg.ride)}` : ''}</span>
+          <span class="row-tag muted">${!leg ? '' : leg.day && leg.day !== checkIn ? 'data cambiata, ricontrolla' : leg.price ? '' : 'costo da inserire'}</span></button>` : ''}
         <h3 class="stop"><span>${stop.city}</span>${past ? html`<span class="muted">${dateRange(checkIn, checkOut)} · ${plural(stop.nights, 'notte', 'notti')}</span>` : html`<button type="button" class="link" data-do="edit-stops" data-key="stop-${i}" aria-label="Cambia le date di ${stop.city}">${dateRange(checkIn, checkOut)} · ${plural(stop.nights, 'notte', 'notti')}</button>`}</h3>
         ${quoteRow(trip, kind, quotes, past)}`;
     })}

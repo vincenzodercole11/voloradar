@@ -182,6 +182,8 @@ function normalizeFlightLeg(segs: any[], fallbackOrigin: string, fallbackDest: s
     destination: last.arrival || last.arrivalAirport || last.destination || fallbackDest,
     departureTime: formatTime(depRaw),
     arrivalTime: formatTime(arrRaw),
+    departureDate: depDay || null,
+    arrivalDate: arrDay || null,
     nextDay: Boolean(depDay && arrDay && arrDay > depDay),
     durationMinutes: totalDur,
     stops: Math.max(0, list.length - 1),

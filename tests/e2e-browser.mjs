@@ -188,7 +188,7 @@ const MOCK_SCRIPT = `
   if (location.protocol === 'about:') return; // pagina vuota tra una navigazione e l'altra: niente localStorage
   const DB = '__mock_db__', SESSION = '__mock_session__';
   const readDb = () => JSON.parse(localStorage.getItem(DB) || '{"trips":{},"traveler_profiles":{},"price_checks":{},"push_subscriptions":{}}');
-  const mock = window.__mock = { mode: 'ok', bump: 0, calls: [], readDb, writeDb: (db) => localStorage.setItem(DB, JSON.stringify(db)) };
+  const mock = window.__mock = { mode: 'ok', bump: 0, calls: [], ground: [], readDb, writeDb: (db) => localStorage.setItem(DB, JSON.stringify(db)) };
   window.__VOLORADAR_CREATE_SUPABASE_CLIENT__ = () => {
     const session = () => JSON.parse(localStorage.getItem(SESSION) || 'null');
     return {
@@ -238,6 +238,14 @@ const MOCK_SCRIPT = `
   const realFetch = window.fetch;
   window.fetch = async (url, opts) => {
     if (String(url).includes('price-watch')) return new Response('{"publicKey":"BAAB"}');
+    if (String(url).includes('api.transitous.org')) {
+      const u = new URL(url), q = u.searchParams;
+      mock.ground.push(Object.fromEntries(q));
+      if (u.pathname.endsWith('geocode')) return new Response(JSON.stringify(['JP', 'KR'].map((country) => ({ type: 'PLACE', name: q.get('text'), country, lat: 35, lon: country === 'JP' ? 135 : 127 }))));
+      const p = { tz: 'Asia/Tokyo' }, t = (h) => q.get('time').slice(0, 8) + '23T0' + h + ':00Z';
+      return new Response(JSON.stringify(q.get('directModes') ? { direct: [{ duration: 16200, legs: [{ distance: 456000 }] }] } : q.get('transitModes').startsWith('BUS') ? { itineraries: [] } : { itineraries: [
+        { legs: [{ mode: 'HIGHSPEED_RAIL', displayName: 'のぞみ15号', agencyName: 'JR', from: p, to: p, startTime: t('0:12'), endTime: t('2:23'), duration: 7860 }] }] }));
+    }
     if (!String(url).includes('routestack-proxy')) return realFetch(url, opts);
     const { action, params } = JSON.parse(opts.body);
     mock.calls.push({ action, params });
@@ -509,7 +517,10 @@ async function runBrowserE2ETests() {
       const out = { countries, order, tooShort, title: $('h1').innerText, stops: cities(), arrive: f.destination, back: f.returnOrigin,
         hotels: calls.filter((c) => c.action === 'hotels').map((c) => c.params.cityName), total: total(), flight: $('[data-do="open-flight"] .row-price').textContent, fits: noOverflow() };
       // Spostamenti: treno a mano, volo dalla ricerca
-      await tap('[data-do="open-leg"][data-arg="1"]'); out.maps = $('.sheet-body a').href;
+      await tap('[data-do="open-leg"][data-arg="1"]'); await wait(() => $('[data-ride]'), 'treni'); out.maps = $('.sheet-body a').href; out.ride = $('[data-ride]').innerText.replace(/\\s+/g, ' ');
+      await tap('[data-seg="mode"][data-val="bus"]'); await wait(() => /non c’è un bus/.test($('#sheet').innerText), 'nessun bus');
+      await tap('[data-seg="mode"][data-val="car"]'); await wait(() => $('[data-ride]'), 'auto'); out.car = $('[data-ride]').innerText.replace(/\\s+/g, ' ');
+      await tap('[data-seg="mode"][data-val="train"]'); await wait(() => $('[data-ride]'), 'treni'); await tap('[data-ride]'); out.guess = $('#legPrice').value; out.legFits = $('#sheet').scrollWidth <= innerWidth;
       type('#legPrice', '240'); await tap('#legForm [type=submit]'); out.train = total() - out.total;
       await tap('[data-do="open-leg"][data-arg="2"]'); await wait(() => $('[data-opt]'), 'voli interni');
       const leg = __mock.calls.at(-1).params; out.leg = [leg.origin, leg.destination, leg.returnDate || null];
@@ -539,7 +550,10 @@ async function runBrowserE2ETests() {
     assert.equal(tour.train, 240);
     assert.deepEqual(tour.leg, ['OSA', 'SEL', null]);
     assert.equal(tour.withFlight, true);
-    assert.deepEqual(tour.legs, ['Treno', 'Volo']);
+    assert.deepEqual(tour.legs, ['Nozomi 15', 'Volo']);
+    assert.match(tour.ride, /^Nozomi 15 circa € 164 09:12–11:23 · 2h 11m · diretto$/);
+    assert.match(tour.car, /^Auto 4h 30m · 456 km$/);
+    assert.deepEqual([tour.guess, tour.legFits], ['164', true]);
     assert.deepEqual([tour.fits, tour.sheetFits], [true, true]);
     assert.deepEqual(tour.edited, ['Tokyo 3 notti', 'Kyoto 5 notti']);
     assert.equal(tour.sameFlight, true, 'le date del viaggio restano quelle');

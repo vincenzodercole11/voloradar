@@ -8,6 +8,8 @@ import { createQuotes, watchJobs } from '../public/js/core/quotes.js';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { citiesOf, countryNamed, customCity, findCountries } from '../public/js/countries.js';
+import { createGround, estimate } from '../public/js/ground.js';
+import { googleFlightsUrl } from '../public/js/googleFlights.js';
 import { comparePrice, dropMessage, matches } from '../supabase/functions/price-watch/drops.js';
 import { html } from '../public/js/ui/html.js';
 
@@ -244,6 +246,39 @@ const tests = {
     broken = 0; quotes.forgetErrors();
     await quotes.ensure(u.id);
     assert.equal(store.get(u.id).flight.item.price, 100);
+  },
+  'link a Google Voli'() {
+    // Verificato a mano: apre "Multitratta, 3 passeggeri, Bari → Tokyo, Osaka → Bari"
+    assert.equal(googleFlightsUrl({ legs: [['2027-03-21', 'BRI', 'TYO'], ['2027-03-29', 'OSA', 'BRI']], adults: 2, children: 1, cabin: 'ECONOMY' }),
+      'https://www.google.com/travel/flights/search?tfs=CBwQAhoeEgoyMDI3LTAzLTIxagcIARIDQlJJcgcIARIDVFlPGh4SCjIwMjctMDMtMjlqBwgBEgNPU0FyBwgBEgNCUklAAUABQAJIAZgBAw&curr=EUR&hl=it');
+    assert.match(googleFlightsUrl({ legs: [['2027-03-21', 'BRI', 'LIS'], ['2027-03-25', 'LIS', 'BRI']], adults: 2, children: 1, cabin: 'ECONOMY' }), /JIAZgBAQ&/);
+  },
+  async 'treni e bus: orari locali, data non ancora pubblicata, errori non memorizzati'() {
+    const [tokyo, kyoto] = citiesOf('JP');
+    const day = addDaysIso(T.todayIso(), 80);
+    const asked = [];
+    let broken = true;
+    const ground = createGround(async (url) => {
+      if (broken) return { ok: false, status: 503 };
+      const u = new URL(url);
+      if (u.pathname.endsWith('geocode')) return { ok: true, json: async () => [{ type: 'PLACE', country: 'PL', lat: 1, lon: 1 }, { type: 'PLACE', country: 'JP', lat: 35, lon: u.search.includes('Tokyo') ? 139 : 135 }] };
+      const time = u.searchParams.get('time');
+      asked.push(time);
+      const leg = (mode, a, b, more) => ({ mode, from: { tz: 'Asia/Tokyo' }, to: { tz: 'Asia/Tokyo' }, startTime: `${time.slice(0, 10)}T${a}:00Z`, endTime: `${time.slice(0, 10)}T${b}:00Z`, duration: 60, ...more });
+      const near = Date.parse(time) < Date.now() + 15 * 86400000;
+      return { ok: true, json: async () => ({ itineraries: near ? [{ legs: [leg('SUBWAY', '14:00', '14:10'), leg('HIGHSPEED_RAIL', '14:20', '16:30', { displayName: 'ひかり501号', duration: 7800 })] }] : [] }) };
+    });
+    await assert.rejects(ground(tokyo, kyoto, 'train', day));
+    broken = false;
+    const res = await ground(tokyo, kyoto, 'train', day);
+    const { id, ...o } = res.options[0];
+    assert.deepEqual(o, { name: 'Hikari 501', fast: true, dep: '23:00', arr: '01:30', plus: 1, minutes: 150, changes: 1 });
+    assert.equal((Date.parse(day) - Date.parse(res.day)) % (7 * 86400000), 0, 'stesso giorno della settimana');
+    assert.equal(asked.length, 2);
+    await ground(tokyo, kyoto, 'train', day);
+    assert.equal(asked.length, 2, 'risposta riusata');
+    assert.equal(estimate(kyoto, tokyo, true, { adults: 2, childrenAges: [8, 3] }), 205);
+    assert.equal(estimate(tokyo, citiesOf('IT')[0], true, { adults: 1, childrenAges: [] }), null);
   },
   'avvisi: testo e apertura del viaggio'() {
     const one = dropMessage('x1', 'Lisbona', [{ kind: 'flight', city: 'Lisbona', price: 1228, by: 45 }]);
