@@ -1,4 +1,4 @@
-import { findAirports, extractIata } from './airports.js?v=20270102l';
+import { findAirports, extractIata } from './airports.js?v=20270102m';
 import {
   searchFlightsLocal,
   searchHotelsLocal,
@@ -6,7 +6,7 @@ import {
   searchFlightsWithFallback,
   searchHotelsWithFallback,
   searchActivitiesWithFallback
-} from './travelEngine.js?v=20270102l';
+} from './travelEngine.js?v=20270102m';
 import {
   initSupabase,
   getSupabaseStatus,
@@ -21,8 +21,8 @@ import {
   deleteTripFromCloud,
   fetchTravelerProfile,
   saveTravelerProfile
-} from './supabaseClient.js?v=20270102l';
-import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102l';
+} from './supabaseClient.js?v=20270102m';
+import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102m';
 
 const RECENT_KEY = 'voloradar_recent_searches_v1';
 const TRIP_KEY = 'voloradar_trip_v1';
@@ -381,13 +381,14 @@ async function refreshCloudTrips() {
 
 function updateAuthUI() {
   const status = getSupabaseStatus();
-  if (status.url) sbUrlInput.value = status.url;
-  if (status.anonKey) sbAnonKeyInput.value = status.anonKey;
+  if (sbUrlInput && status.url) sbUrlInput.value = status.url;
+  if (sbAnonKeyInput && status.anonKey) sbAnonKeyInput.value = status.anonKey;
 
   if (state.user) {
     providerStatusPill.className = 'status-pill live';
     providerStatusText.textContent = 'Cloud attivo';
-    openAuthModalBtn.textContent = state.user.email.split('@')[0];
+    const displayName = state.user.user_metadata?.full_name || state.user.email?.split('@')[0] || 'Account';
+    openAuthModalBtn.textContent = displayName;
     authUserView.hidden = false;
     authLoginView.hidden = true;
     authUserEmail.textContent = state.user.email;
