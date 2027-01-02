@@ -86,6 +86,14 @@ export function fitNights(stops, total) {
   }
   return out;
 }
+// Aggiunge o toglie una notte a una tappa prendendola da quella vicina: le date del viaggio non cambiano.
+// Restituisce null se non c'è una notte da spostare.
+export function moveNight(stops, i, by) {
+  const near = [...stops.keys()].filter((n) => n !== i).sort((a, b) => (a < i) - (b < i) || Math.abs(a - i) - Math.abs(b - i));
+  const other = by > 0 ? near.find((n) => stops[n].nights > 1) : near[0];
+  if (other === undefined || stops[i].nights + by < 1) return null;
+  return stops.map((s, n) => (n === i ? { ...s, nights: s.nights + by } : n === other ? { ...s, nights: s.nights - by } : s));
+}
 export const stopsOf = (t) => (t.route ? fitNights(t.route.stops, nights(t)) : [{ ...t.destination, nights: nights(t) }]);
 export function tripName(t) {
   if (!t.route) return t.destination.city;

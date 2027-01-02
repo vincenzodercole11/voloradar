@@ -211,6 +211,40 @@ const tests = {
     assert.deepEqual([T.kindsOf(one), one.hotel, T.tripName(one)], [['flight', 'hotel'], null, 'Lisbona']);
     assert.match(dropMessage('x', 'Giappone', [{ kind: 'hotel', city: 'Tokyo', price: 90, by: 10 }, { kind: 'hotel1', city: 'Kyoto', price: 80, by: 10 }]).body, /Hotel Tokyo .*Hotel Kyoto/);
   },
+  'notti spostate tra le tappe: la durata del viaggio non cambia'() {
+    const s = (...n) => n.map((nights) => ({ nights }));
+    const n = (x) => x && x.map((y) => y.nights);
+    assert.deepEqual(n(T.moveNight(s(3, 3, 2), 0, 1)), [4, 2, 2]);
+    assert.deepEqual(n(T.moveNight(s(3, 1, 2), 0, 1)), [4, 1, 1]);
+    assert.deepEqual(n(T.moveNight(s(3, 3, 2), 2, 1)), [3, 2, 3]);
+    assert.deepEqual(n(T.moveNight(s(3, 3, 2), 2, -1)), [3, 4, 1]);
+    assert.equal(T.moveNight(s(1, 3), 0, -1), null);
+    assert.equal(T.moveNight(s(3, 1, 1), 0, 1), null);
+  },
+  async 'ricerche: un errore passeggero si recupera da solo, uno vero non insiste'() {
+    const store = createStore(memory());
+    const t = store.add(trip());
+    let calls = 0;
+    let broken = 1;
+    const quotes = createQuotes({ store, retryMs: 0, search: async (action) => {
+      if (action === 'flights') { calls++; if (broken-- > 0) throw new Error('503'); }
+      return action === 'flights' ? [flight('A', 100)] : [{ id: 'h', price: 50 }];
+    } });
+    await quotes.ensure(t.id);
+    assert.equal(store.get(t.id).flight.item.price, 100);
+    assert.equal(Object.keys(T.scanRows(store.get(t.id))).length, T.candidateDates(t).length);
+    broken = Infinity; calls = 0;
+    await quotes.refresh(t.id);
+    assert.ok(calls <= 8, `troppi tentativi: ${calls}`);
+    assert.equal(store.get(t.id).flight.item.price, 100, 'resta l’ultimo prezzo');
+    // Il servizio riparte: al ritorno nell'app si completa
+    const u = store.add(trip());
+    await quotes.ensure(u.id);
+    assert.equal(T.currentQuote(store.get(u.id), 'flight'), null);
+    broken = 0; quotes.forgetErrors();
+    await quotes.ensure(u.id);
+    assert.equal(store.get(u.id).flight.item.price, 100);
+  },
   'avvisi: testo e apertura del viaggio'() {
     const one = dropMessage('x1', 'Lisbona', [{ kind: 'flight', city: 'Lisbona', price: 1228, by: 45 }]);
     assert.equal(one.title, 'Il volo per Lisbona è sceso a €\u00a01.228');

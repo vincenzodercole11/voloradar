@@ -6,7 +6,7 @@ import { addDaysIso, getItalianHolidaysMap, getItalianRedDayInfo } from '../ital
 import { findAirports, stripAccents } from '../airports.js';
 import { findCountries } from '../countries.js';
 import {
-  NO_FILTERS, currentQuote, daysBetween, eligible, filtersOf, fitNights, hasFilters, isOpenJaw, itemKey, legTo, newId, nights, normalizeGroup,
+  NO_FILTERS, currentQuote, daysBetween, eligible, filtersOf, fitNights, hasFilters, isOpenJaw, itemKey, legTo, moveNight, newId, nights, normalizeGroup,
   returnFrom, roomsFor, stay, stopsOf, todayIso, trend
 } from '../core/trip.js';
 
@@ -160,6 +160,8 @@ export function citiesSheet({ countries, active, citiesOf, custom, selected = []
 // Notti, ordine e città del volo di ritorno
 export function routeSheet({ dep, stops: initial, returnFirst = false, onSave, onCities, onPlace }) {
   let stops = initial.map((s) => ({ ...s }));
+  let fixed = true;
+  const keep = () => fixed && stops.length > 1;
   const sheet = openSheet({
     view() {
       const withGate = stops.filter((s) => s.gate);
@@ -169,11 +171,13 @@ export function routeSheet({ dep, stops: initial, returnFirst = false, onSave, o
       const total = stops.reduce((n, s) => n + s.nights, 0);
       return html`${head('Itinerario')}
         <div class="sheet-body">
+          ${stops.length > 1 ? html`${segmented('fixed', 'Date del viaggio', [['yes', 'Date fisse'], ['no', 'Durata libera']], fixed ? 'yes' : 'no')}
+            <p class="muted">${fixed ? `${dateRange(dep, addDaysIso(dep, total))}: le notti passano da una città all’altra.` : 'Il ritorno si sposta con le notti.'}</p>` : ''}
           <ol class="stops">${stops.map((s, i) => {
             const from = addDaysIso(dep, day);
             day += s.nights;
             return html`<li>
-              ${stepper(`n${i}`, s.city, `${plural(s.nights, 'notte', 'notti')}, ${dateRange(from, addDaysIso(dep, day))}`, s.nights, 1, 30)}
+              ${stepper(`n${i}`, s.city, `${plural(s.nights, 'notte', 'notti')}, ${dateRange(from, addDaysIso(dep, day))}`, s.nights, 1, keep() && !moveNight(stops, i, 1) ? s.nights : 30)}
               ${stops.length > 1 ? html`<p class="stop-actions">
                 ${i ? html`<button type="button" class="link" data-up="${i}" data-key="up-${i}" aria-label="Sposta prima ${s.city}">Sposta prima</button>` : ''}
                 <button type="button" class="link" data-drop="${i}" data-key="drop-${i}" aria-label="Togli ${s.city}">Togli</button></p>` : ''}</li>`;
@@ -186,9 +190,21 @@ export function routeSheet({ dep, stops: initial, returnFirst = false, onSave, o
         <div class="sheet-foot"><button type="button" class="btn btn-main" id="routeOk">Salva · ${dateRange(dep, addDaysIso(dep, total))}</button></div>`;
     },
     bind(el) {
-      on(el, '[data-step]', 'click', (b) => { stops[Number(b.dataset.step.slice(1))].nights += Number(b.dataset.by); sheet.draw(); });
+      on(el, '[data-step]', 'click', (b) => {
+        const i = Number(b.dataset.step.slice(1));
+        const by = Number(b.dataset.by);
+        if (keep()) stops = moveNight(stops, i, by) || stops;
+        else stops[i].nights += by;
+        sheet.draw();
+      });
+      on(el, '[data-seg="fixed"]', 'click', (b) => { fixed = b.dataset.val === 'yes'; sheet.draw(); });
       on(el, '[data-up]', 'click', (b) => { const i = Number(b.dataset.up); stops.splice(i - 1, 0, ...stops.splice(i, 1)); sheet.draw(); });
-      on(el, '[data-drop]', 'click', (b) => { stops.splice(Number(b.dataset.drop), 1); sheet.draw(); });
+      on(el, '[data-drop]', 'click', (b) => {
+        const i = Number(b.dataset.drop);
+        const [gone] = stops.splice(i, 1);
+        if (fixed) stops[Math.max(0, i - 1)].nights += gone.nights;
+        sheet.draw();
+      });
       on(el, '[data-seg="back"]', 'click', (b) => { returnFirst = b.dataset.val === 'first'; sheet.draw(); });
       on(el, '#addCity', 'click', () => onCities({ stops, returnFirst }));
       on(el, '#otherPlace', 'click', () => onPlace());

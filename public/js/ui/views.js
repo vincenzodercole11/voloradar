@@ -248,7 +248,7 @@ function itinerary(trip, quotes, past) {
           <span class="row-title">${leg ? MODE_TEXT[leg.mode] : 'Scegli il mezzo'}</span><span class="row-price">${leg?.price ? euro(leg.price) : ''}</span>
           <span class="muted row-sub">${stops[i - 1].city} → ${stop.city}, ${dayMonth(checkIn)}${leg?.flight ? ` · ${legText(leg.flight.outbound)}` : ''}</span>
           <span class="row-tag muted">${leg && !leg.price ? 'costo da inserire' : ''}</span></button>` : ''}
-        <h3 class="stop"><span>${stop.city}</span><span class="muted">${dateRange(checkIn, checkOut)} · ${plural(stop.nights, 'notte', 'notti')}</span></h3>
+        <h3 class="stop"><span>${stop.city}</span>${past ? html`<span class="muted">${dateRange(checkIn, checkOut)} · ${plural(stop.nights, 'notte', 'notti')}</span>` : html`<button type="button" class="link" data-do="edit-stops" data-key="stop-${i}" aria-label="Cambia le date di ${stop.city}">${dateRange(checkIn, checkOut)} · ${plural(stop.nights, 'notte', 'notti')}</button>`}</h3>
         ${quoteRow(trip, kind, quotes, past)}`;
     })}
     <p class="muted stop-end">${dayMonth(trip.ret)}: volo di ritorno da ${returnFrom(trip).city}, già nel prezzo del volo</p>

@@ -83,28 +83,39 @@ async function rsPost(path: string, token: string, body: unknown, currency = "US
   return json;
 }
 
-// The flight search normally answers in 15-25 s, or gives up with an error after 50 s.
-// If the first request is slow or fails, start a second one and use whichever succeeds first.
+// The flight search normally answers in 15-60 s, or gives up with an error after a while.
+// If a request is slow or fails, start another one and use whichever succeeds first.
+// The app waits 90 s, so no request starts after the first 45 s.
 function withBackup<T>(run: () => Promise<T>, delayMs: number): Promise<T> {
+  const t0 = Date.now();
   return new Promise((resolve, reject) => {
-    let failures = 0;
-    let started = false;
-    const attempt = () =>
-      run().then(resolve, (err) => {
-        failures++;
-        if (failures === 2) reject(err);
-        else startBackup();
+    let started = 0;
+    let pending = 0;
+    let done = false;
+    const attempt = () => {
+      if (done) return;
+      const n = ++started;
+      pending++;
+      run().then((value) => {
+        done = true;
+        clearTimeout(timer);
+        resolve(value);
+      }, (err) => {
+        pending--;
+        const ms = Date.now() - t0;
+        console.warn(`flight search ${n} failed after ${ms} ms:`, err?.message);
+        if (started < 3 && ms < 45_000) {
+          clearTimeout(timer);
+          pending++;
+          setTimeout(() => { pending--; attempt(); }, 1500);
+        } else if (!pending && !done) {
+          done = true;
+          reject(err);
+        }
       });
-    const startBackup = () => {
-      if (started) return;
-      started = true;
-      clearTimeout(timer);
-      attempt();
     };
-    const timer = setTimeout(startBackup, delayMs);
-    attempt().then(() => {
-      if (!started) clearTimeout(timer);
-    });
+    const timer = setTimeout(attempt, delayMs);
+    attempt();
   });
 }
 

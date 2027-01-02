@@ -272,6 +272,7 @@ window.addEventListener('storage', (e) => { if (e.key?.startsWith('voloradar_'))
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   if (user) sync.pull();
+  quotes.forgetErrors();
   if (currentId()) quotes.ensure(currentId());
 });
 

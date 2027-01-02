@@ -185,6 +185,7 @@ async function connectCdpPage(debugPort) {
 // Supabase e API prezzi simulati, comandabili dal test tramite window.__mock
 const MOCK_SCRIPT = `
 (() => {
+  if (location.protocol === 'about:') return; // pagina vuota tra una navigazione e l'altra: niente localStorage
   const DB = '__mock_db__', SESSION = '__mock_session__';
   const readDb = () => JSON.parse(localStorage.getItem(DB) || '{"trips":{},"traveler_profiles":{},"price_checks":{},"push_subscriptions":{}}');
   const mock = window.__mock = { mode: 'ok', bump: 0, calls: [], readDb, writeDb: (db) => localStorage.setItem(DB, JSON.stringify(db)) };
@@ -255,8 +256,8 @@ const MOCK_SCRIPT = `
   };
   window.$ = (s) => document.querySelector(s);
   window.$$ = (s) => [...document.querySelectorAll(s)];
-  window.wait = async (test, what) => {
-    for (let i = 0; i < 200; i++) { if (test()) return; await new Promise((r) => setTimeout(r, 20)); }
+  window.wait = async (test, what, tries = 200) => {
+    for (let i = 0; i < tries; i++) { if (test()) return; await new Promise((r) => setTimeout(r, 20)); }
     throw new Error('Attesa scaduta: ' + what + ' | ' + document.body.innerText.slice(0, 600));
   };
   window.tap = async (s) => { const el = typeof s === 'string' ? $(s) : s; if (!el) throw new Error('Manca ' + s); if (el.disabled) throw new Error('Disabilitato ' + s); el.click(); await new Promise((r) => setTimeout(r, 0)); };
@@ -513,10 +514,11 @@ async function runBrowserE2ETests() {
       await tap('[data-do="open-leg"][data-arg="2"]'); await wait(() => $('[data-opt]'), 'voli interni');
       const leg = __mock.calls.at(-1).params; out.leg = [leg.origin, leg.destination, leg.returnDate || null];
       await tap('[data-opt]'); out.withFlight = total() > out.total + 240; out.legs = $$('.leg .row-title').map((x) => x.textContent);
-      await tap('[data-do="edit-stops"]');
+      await tap('.stop [data-do="edit-stops"]');
       await tap('[data-step="n1"][data-by="1"]'); await tap('[data-drop="2"]');
       out.sheetFits = $('#sheet').scrollWidth <= innerWidth;
       await tap('#routeOk'); await hotels(2); await idle();
+      out.sameFlight = $('.trip').innerText.includes('8 notti');
       out.edited = cities(); out.newTitle = $('h1').innerText;
       await tap('[data-do="open-flight"]'); await wait(() => $('[data-opt]'), 'voli');
       await tap('.filters summary'); await tap('[data-seg="nightOut"][data-val="true"]');
@@ -539,7 +541,8 @@ async function runBrowserE2ETests() {
     assert.equal(tour.withFlight, true);
     assert.deepEqual(tour.legs, ['Treno', 'Volo']);
     assert.deepEqual([tour.fits, tour.sheetFits], [true, true]);
-    assert.deepEqual(tour.edited, ['Tokyo 3 notti', 'Kyoto 4 notti']);
+    assert.deepEqual(tour.edited, ['Tokyo 3 notti', 'Kyoto 5 notti']);
+    assert.equal(tour.sameFlight, true, 'le date del viaggio restano quelle');
     assert.equal(tour.newTitle, 'Giappone');
     assert.deepEqual([tour.night, tour.none, tour.all], [1, true, 2]);
     assert.match(tour.summary, /andata di notte/);
@@ -548,7 +551,7 @@ async function runBrowserE2ETests() {
       __mock.mode = 'error';
       await tap('[data-do="new-trip"]'); type('#placeInput', 'parigi'); key('#placeInput', 'Enter');
       await tap('[data-month="1"]'); await tap($$('[data-iso]')[9]); await tap($$('[data-iso]')[12]); await tap('#datesOk'); await tap('[data-pick="solo"]');
-      await wait(() => $('.trip'), 'viaggio'); await wait(() => /non riuscita/.test(document.body.innerText), 'errore visibile');
+      await wait(() => $('.trip'), 'viaggio'); await wait(() => /non riuscita/.test(document.body.innerText) && !document.querySelector('.is-loading'), 'errore visibile', 1000);
       const calls = __mock.calls.length; await new Promise((r) => setTimeout(r, 200)); const loops = __mock.calls.length - calls;
       await tap('[data-do="open-flight"]'); await wait(() => $('#retry'), 'riprova');
       __mock.mode = 'ok'; await tap('#retry'); await wait(() => $('[data-opt]'), 'offerte'); await tap('[data-close]');

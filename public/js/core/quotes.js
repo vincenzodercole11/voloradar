@@ -56,7 +56,7 @@ export function watchJobs(trip) {
   };
 }
 
-export function createQuotes({ store, search, onChange = () => {} }) {
+export function createQuotes({ store, search, onChange = () => {}, retryMs = 3000 }) {
   const cache = new Map(); // chiave -> { at, items }
   const running = new Map(); // chiave -> Promise
   const errors = new Map(); // chiave -> motivo
@@ -66,7 +66,9 @@ export function createQuotes({ store, search, onChange = () => {} }) {
     const hit = cache.get(key);
     if (!force && hit && Date.now() - hit.at < CACHE_MS) return Promise.resolve(hit);
     errors.delete(key);
+    // Il fornitore ogni tanto si arrende: un secondo tentativo di solito basta
     const job = search(action, params)
+      .catch(() => new Promise((r) => setTimeout(r, retryMs)).then(() => search(action, params)))
       .then((items) => {
         const entry = { at: Date.now(), items };
         cache.set(key, entry);
@@ -110,23 +112,29 @@ export function createQuotes({ store, search, onChange = () => {} }) {
     });
   }
 
-  async function scan(id, force, retry = true) {
+  async function scan(id, force) {
     const trip = store.get(id);
     if (!trip || trip.flight?.booked || !trip.flex) return;
     const sig = scanSig(trip);
-    const queue = candidateDates(trip).filter((d) => d !== trip.dep && (force || (!scanRows(trip)[d] && (!retry || !errors.has(keyOf(trip, 'flight', d))))));
+    const queue = candidateDates(trip).filter((d) => d !== trip.dep && (force || (!scanRows(trip)[d] && !errors.has(keyOf(trip, 'flight', d)))));
+    let failed = 0;
+    let found = false;
     const worker = async () => {
-      while (queue.length) {
+      // Due date fallite e nessuna trovata: il servizio è fermo, inutile insistere
+      while (queue.length && (found || failed < 2)) {
         const dep = queue.shift();
         const now = store.get(id);
         if (!now || scanSig(now) !== sig) return;
         const res = await loadFlights(now, dep, force);
+        if (!res) failed++;
+        else found = true;
         if (res) store.update(id, (t) => (scanSig(t) === sig ? withScanRow(t, dep, res.items, res.at) : t));
       }
     };
     await Promise.all(Array.from({ length: SCAN_PARALLEL }, worker));
-    // Un secondo tentativo per le date che non hanno risposto
-    if (retry) await scan(id, false, false);
+    // Le altre date rispondono ma quella scelta no: si riprova
+    const t = store.get(id);
+    if (found && t && scanSig(t) === sig && errors.has(keyOf(t, 'flight'))) await refreshKind(id, 'flight', true);
   }
 
   // Il volo insieme agli alberghi, questi uno alla volta: con troppe richieste il fornitore rallenta
@@ -146,15 +154,13 @@ export function createQuotes({ store, search, onChange = () => {} }) {
       if (!trip || isPast(trip)) return;
       const due = kindsOf(trip).filter((k) => needsRefresh(trip, k) && !errors.has(keyOf(trip, k)));
       await refreshAll(id, due, (k) => Boolean(currentQuote(trip, k)));
-      const t = store.get(id);
-      if (t && !errors.has(keyOf(t, 'flight'))) await scan(id, false);
+      await scan(id, false);
     },
     async refresh(id) {
       const trip = store.get(id);
       if (!trip || isPast(trip)) return;
       await refreshAll(id, kindsOf(trip), () => true);
-      const t = store.get(id);
-      if (t && !errors.has(keyOf(t, 'flight'))) await scan(id, true);
+      await scan(id, true);
     },
     async refreshKind(id, kind) {
       await refreshKind(id, kind, true);
@@ -171,6 +177,8 @@ export function createQuotes({ store, search, onChange = () => {} }) {
       if (running.has(key)) return 'loading';
       return errors.has(key) ? 'error' : 'idle';
     },
+    // Al ritorno nell'app: il telefono può aver interrotto le ricerche mentre era in secondo piano
+    forgetErrors: () => errors.clear(),
     busy: (trip) =>
       kindsOf(trip).some((k) => running.has(keyOf(trip, k))) ||
       candidateDates(trip).some((d) => running.has(keyOf(trip, 'flight', d))),

@@ -116,6 +116,7 @@ div.watch .btn + p { margin-top: 8px; }
 
 .stop { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-top: 28px; font-size: 1.25rem; font-weight: 600; letter-spacing: -0.02em; }
 .stop .muted { font-size: 0.9375rem; font-weight: 400; letter-spacing: 0; text-align: right; }
+.stop .link { font-size: 0.9375rem; letter-spacing: 0; }
 .stop-end { margin-top: 20px; }
 .leg { margin-top: 12px; }
 .countries { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
