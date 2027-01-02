@@ -1,7 +1,26 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const ROUTESTACK_BASE = Deno.env.get("ROUTESTACK_BASE_URL") || "https://mcp.routestack.ai";
-const USD_TO_EUR = 0.92;
+// Prices arrive in US dollars. The rate is the European Central Bank's daily reference rate;
+// if it cannot be read, the last known one (or this default) is used.
+let USD_TO_EUR = 0.92;
+let rateAtMs = 0;
+let rateDay = "";
+async function refreshRate() {
+  if (Date.now() - rateAtMs < 6 * 60 * 60 * 1000) return;
+  rateAtMs = Date.now();
+  try {
+    const res = await fetch("https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml", { signal: AbortSignal.timeout(4000) });
+    const xml = await res.text();
+    const usdPerEur = Number(xml.match(/currency=['"]USD['"]\s+rate=['"]([\d.]+)['"]/)?.[1]);
+    if (res.ok && usdPerEur > 0.5 && usdPerEur < 2) {
+      USD_TO_EUR = 1 / usdPerEur;
+      rateDay = xml.match(/time=['"](\d{4}-\d{2}-\d{2})['"]/)?.[1] || "";
+    }
+  } catch (err) {
+    console.warn("exchange rate not updated:", err instanceof Error ? err.message : err);
+  }
+}
 
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -425,7 +444,7 @@ async function handleActivities(token: string, params: any) {
     destination: Number(place.destinationId),
     startDate,
     endDate: params.endDate || startDate,
-    page: 1,
+    page: Math.min(20, Math.max(1, Math.round(Number(params.page)) || 1)),
     limit: 24,
     ...(text ? { searchTerm: text } : {}),
   }, "USD");
@@ -462,6 +481,10 @@ Deno.serve(async (req: Request) => {
     const action = body?.action;
     const params = body?.params || {};
 
+    await refreshRate();
+    if (action === "rate") {
+      return new Response(JSON.stringify({ ok: true, items: [{ usdToEur: USD_TO_EUR, day: rateDay || null }] }), { status: 200, headers: CORS_HEADERS });
+    }
     const token = await getPartnerToken(apiKey, apiSecret);
 
     let items: unknown[] = [];

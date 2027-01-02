@@ -697,6 +697,7 @@ function bindItemForm(el, base, save) {
   });
 }
 
+const PAGE_SIZE = 24;
 const ACTIVITY_SITES = [
   ['GetYourGuide', (q) => `https://www.getyourguide.com/s/?q=${encodeURIComponent(q)}`],
   ['Viator', (q) => `https://www.viator.com/searchResults/all?text=${encodeURIComponent(q)}`]
@@ -713,30 +714,51 @@ export function addItemSheet({ getTrip, quotes, translator, actions }) {
   let root = null;
   let open = null; // attività con la descrizione aperta
   let translating = false;
+  let page = 1;
+  let more = false; // ci sono altre attività da caricare
+  let loadingMore = false;
   const stops = stopsOf(getTrip());
   const load = async () => {
     const asked = `${index}|${text}`;
     found = null;
     failed = false;
+    page = 1;
+    more = false;
     const res = await quotes.activities(getTrip(), index, text);
     if (asked !== `${index}|${text}`) return;
     found = res;
     failed = !res;
+    more = (res || []).length >= PAGE_SIZE;
     if (tab === 'find') sheet.draw();
-    translator.load((found || []).map((a) => a.title), () => {
-      // Solo i titoli: un ridisegno completo cancellerebbe ciò che si sta scrivendo
-      root?.querySelectorAll('[data-title]').forEach((el) => {
-        const a = (found || []).find((x) => String(x.id) === el.dataset.title);
-        if (a) el.textContent = translator.text(a.title);
-      });
-    });
+    translator.load((found || []).map((a) => a.title), retitle);
   };
+  // Solo i titoli: un ridisegno completo cancellerebbe ciò che si sta scrivendo
+  const retitle = () => root?.querySelectorAll('[data-title]').forEach((el) => {
+    const a = (found || []).find((x) => String(x.id) === el.dataset.title);
+    if (a) el.textContent = translator.text(a.title);
+  });
   // I giorni passati in quella città, contati dalla partenza
   const daysHere = (trip) => {
     const { checkIn, checkOut } = stay(trip, hotelKind(index));
     const first = daysBetween(trip.dep, checkIn);
     return Array.from({ length: daysBetween(checkIn, checkOut) + 1 }, (_, n) => first + n);
   };
+  async function loadMore() {
+    const asked = `${index}|${text}`;
+    loadingMore = true;
+    sheet.draw();
+    const res = await quotes.activities(getTrip(), index, text, page + 1);
+    if (asked !== `${index}|${text}`) return;
+    loadingMore = false;
+    if (res) {
+      page += 1;
+      const fresh = res.filter((a) => !found.some((x) => x.id === a.id));
+      found = [...found, ...fresh];
+      more = res.length >= PAGE_SIZE && fresh.length > 0;
+      translator.load(fresh.map((a) => a.title), retitle);
+    }
+    sheet.draw();
+  }
   const description = (a) => {
     const italian = translator.longText(a.description);
     return html`<p>${italian || a.description}</p>${italian ? '' : translating
@@ -770,7 +792,8 @@ export function addItemSheet({ getTrip, quotes, translator, actions }) {
           ${open === a.id ? html`<div class="description" data-desc>${description(a)}</div>` : ''}
           <span class="activity-foot"><span>${a.price ? html`<b>da ${euro(a.price)}</b> <span class="muted">a persona</span>` : html`<span class="muted">prezzo da verificare</span>`}</span>
           <button type="button" class="link" data-add="${a.id}" data-key="add-${a.id}" aria-label="${added ? 'Togli' : 'Aggiungi'} ${translator.text(a.title)}">${added ? 'Togli' : 'Aggiungi'}</button></span></div></li>`;
-    })}</ul>`;
+    })}</ul>
+      ${more ? html`<button type="button" class="btn" id="moreActs" data-key="moreActs" ${loadingMore ? html`disabled` : ''}>${loadingMore ? 'Carico…' : 'Mostra altre'}</button>` : ''}`;
   };
   const finder = (trip) => {
     const query = [text, searchName(stops[index])].filter(Boolean).join(' ');
@@ -803,6 +826,7 @@ export function addItemSheet({ getTrip, quotes, translator, actions }) {
         blank.className = 'no-image';
         i.replaceWith(blank);
       });
+      on(el, '#moreActs', 'click', loadMore);
       on(el, '[data-open]', 'click', (b) => toggle(b.dataset.open));
       on(el, '#actCity', 'change', (s) => { open = null; index = Number(s.value); day = ''; load(); sheet.draw(); });
       on(el, '#actDay', 'change', (s) => { day = s.value; });

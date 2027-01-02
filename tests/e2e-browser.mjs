@@ -257,7 +257,8 @@ const MOCK_SCRIPT = `
     const day = Number(params.departureDate?.slice(8) || 0);
     const leg = (o, d, stops) => ({ origin: o, destination: d, departureTime: '09:00', arrivalTime: '12:10', durationMinutes: 190 + stops * 120, stops, layovers: stops ? ['FRA', 'MUC'] : [] });
     const flight = (code, name, price, stops) => ({ id: code, airlineCode: code, airlineName: name, flightNumber: code + ' 1', price: price + mock.bump, outbound: { ...leg('ROM', 'LIS', stops), overnight: stops > 0 }, inbound: params.returnDate ? leg('LIS', 'ROM', stops) : null });
-    const items = {
+    const acts = (n, from) => Array.from({ length: n }, (_, i) => ({ id: 'p' + (from + i), title: 'Tour ' + (from + i), price: 10 }));
+    const items = params.text === 'tanti' ? (params.page === 2 ? acts(5, 24) : acts(24, 0)) : {
       flights: [flight('AZ', 'ITA Airways', 300 + (day % 7) * 20, 0), flight('LH', '<b>Lufthansa</b>', 200 + (day % 7) * 20, 2)],
       hotels: [{ id: 'h1', name: 'Casa Alfama', area: 'Alfama', rating: 8.9, totalPrice: 500 + mock.bump }, { id: 'h2', name: 'Hotel Baixa', area: 'Baixa', rating: 9.2, totalPrice: 700 }],
       activities: [{ id: 'a1', title: 'Giro in tram 28', description: 'Hill tour.\\nAudio <b>guide</b>', price: 20, durationHours: 1.5 }, { id: 'a2', title: 'Oceanario', description: 'Sold out text', price: null }]
@@ -376,6 +377,10 @@ async function runBrowserE2ETests() {
       const start = total();
       await tap('[data-do="add-item"]'); await wait(() => $('[data-add="a1"]'), 'attività');
       type('#actText', 'tram'); $('#actSearch').requestSubmit(); await wait(() => __mock.calls.at(-1).params.text === 'tram' && /IT Giro in tram 28/.test($('#sheet').innerText), 'ricerca attività tradotta');
+      type('#actText', 'tanti'); $('#actSearch').requestSubmit(); await wait(() => $('#moreActs'), 'prima pagina');
+      const firstPage = $$('[data-add]').length; await tap('#moreActs'); await wait(() => $$('[data-add]').length === 29, 'seconda pagina');
+      const pages = [firstPage, $$('[data-add]').length, Boolean($('#moreActs'))];
+      type('#actText', 'tram'); $('#actSearch').requestSubmit(); await wait(() => $('[data-open="a1"]') && !$('[data-add="p0"]'), 'di nuovo tram');
       await tap('[data-open="a1"]'); await wait(() => /IT Hill tour\./.test($('[data-desc]')?.innerText), 'descrizione tradotta');
       const desc = $('[data-desc] p').textContent;
       await tap('[data-open="a2"]'); await wait(() => $('[data-desc] a'), 'ripiego su Google Traduttore');
@@ -398,9 +403,10 @@ async function runBrowserE2ETests() {
       let shared = ''; Object.defineProperty(navigator, 'share', { configurable: true, value: async (d) => { shared = d.text; } });
       await tap('[data-do="share"]'); await wait(() => shared, 'condivisione');
       const parts = $$('.breakdown dt').map((d) => d.textContent);
-      return { fallback, desc, shared, parts, links, actFits, start, afterActivity, afterManual, error, budget, hotelTag, hotelCalls, end: total(), italics: $$('.row i').length, fits: noOverflow() };`);
+      return { pages, fallback, desc, shared, parts, links, actFits, start, afterActivity, afterManual, error, budget, hotelTag, hotelCalls, end: total(), italics: $$('.row i').length, fits: noOverflow() };`);
     assert.match(costsUI.shared, /^Lisbona, .*\n2 adulti\n\nVolo [\s\S]*Casa Alfama[\s\S]*IT Giro in tram 28[\s\S]*Totale/);
     assert.match(costsUI.fallback, /^Sold out text[\s\S]*tl=it.*text=Sold%20out%20text$/);
+    assert.deepEqual(costsUI.pages, [24, 29, false], 'altre attività in coda, poi basta');
     assert.equal(costsUI.desc, 'IT Hill tour.\nIT Audio <b>guide</b>');
     assert.deepEqual(costsUI.parts, ['Volo', 'Hotel', 'Attività']);
     assert.deepEqual([costsUI.links, costsUI.actFits], [['www.getyourguide.com', 'www.viator.com'], true]);

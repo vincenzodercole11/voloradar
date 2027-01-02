@@ -196,9 +196,9 @@ export function createQuotes({ store, search, onChange = () => {}, retryMs = 300
       return (await load(`leg:${JSON.stringify(params)}`, 'flights', params))?.items || null;
     },
     // Attività in una tappa, con una ricerca facoltativa ("museo", "cucina"…)
-    async activities(trip, i = 0, text = '') {
+    async activities(trip, i = 0, text = '', page = 1) {
       const { stop, checkIn, checkOut } = stay(trip, hotelKind(i));
-      const params = { cityName: searchName(stop), startDate: checkIn, endDate: checkOut, text };
+      const params = { cityName: searchName(stop), startDate: checkIn, endDate: checkOut, text, page };
       const res = await load(`act:${JSON.stringify(params)}`, 'activities', params);
       return res?.items || null;
     }
