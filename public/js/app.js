@@ -1358,13 +1358,6 @@ signOutBtn.addEventListener('click', async () => {
   authModal.close();
 });
 
-supabaseConfigForm?.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  saveLocalSupabaseConfig(sbUrlInput.value, sbAnonKeyInput.value);
-  await bootstrapSupabase();
-  showAuthFeedback('Configurazione Supabase salvata!');
-});
-
 tripTitleInput.addEventListener('input', () => {
   state.trip.title = tripTitleInput.value;
   saveTrip();

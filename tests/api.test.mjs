@@ -75,6 +75,25 @@ async function runTests() {
   assert.equal(getItalianRedDayInfo('2027-05-01').isRed, true);
   assert.equal(addDaysIso('2027-03-25', 3), '2027-03-28');
 
+  // 6. HTML <-> app.js DOM ID integrity check (no unguarded null DOM references)
+  const fs = await import('node:fs');
+  const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const appJs = fs.readFileSync(new URL('../public/js/app.js', import.meta.url), 'utf8');
+  const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
+  const getByIdMatches = [...appJs.matchAll(/const\s+(\w+)\s*=\s*document\.getElementById\('([^']+)'\)/g)];
+
+  for (const [, varName, domId] of getByIdMatches) {
+    if (!htmlIds.has(domId)) {
+      const unguardedUse = new RegExp(`\\b${varName}\\.(?!\\?)`, 'g');
+      const lines = appJs.split('\n');
+      lines.forEach((line, idx) => {
+        if (unguardedUse.test(line) && !line.includes(`if (${varName}`) && !line.includes(`if (!${varName}`)) {
+          throw new Error(`Missing DOM id="#${domId}" in index.html used unguarded via ${varName} at app.js:${idx + 1}`);
+        }
+      });
+    }
+  }
+
   console.log('All VoloRadar GitHub Pages + Travel Engine tests passed!');
 }
 
