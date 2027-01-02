@@ -7,6 +7,9 @@ export const DEFAULT_GROUPS = [
   { id: 'famiglia', name: 'Famiglia', adults: 2, childrenAges: [6] }
 ];
 
+// Filtri sui voli: scali e durata valgono per ciascuna tratta, la notte per andata e ritorno separate
+export const NO_FILTERS = { stops: null, hours: null, nightOut: null, nightBack: null };
+
 export const STALE_MS = 24 * 60 * 60 * 1000;
 const MAX_HISTORY = 60;
 
@@ -53,7 +56,8 @@ export function createTrip({ id = newId(), origin, destination, dep, ret, flex =
     flex,
     group: normalizeGroup(group),
     cabin: 'ECONOMY',
-    directOnly: false,
+    filters: NO_FILTERS,
+    route: null, // tappe, per i viaggi in più città
     rooms: null, // null = calcolate dal gruppo
     budget: null,
     flight: null,
@@ -65,15 +69,91 @@ export function createTrip({ id = newId(), origin, destination, dep, ret, flex =
 }
 
 export const nights = (trip) => daysBetween(trip.dep, trip.ret);
+
+// ---------- Tappe ----------
+// route = { returnFirst, stops: [{ city, country, query, gate: { iata, city } | null, nights, leg }] }
+// leg = come si arriva dalla tappa precedente: { from, mode: 'train' | 'bus' | 'car' | 'flight', price, flight }
+// "destination" resta sempre l'aeroporto di arrivo del volo di andata.
+export function fitNights(stops, total) {
+  const out = stops.map((s) => ({ ...s, nights: Math.max(1, s.nights || Math.round(total / stops.length)) }));
+  let diff = Math.max(total, out.length) - out.reduce((n, s) => n + s.nights, 0);
+  while (diff) {
+    const pick = diff > 0
+      ? out.reduce((a, b) => (b.nights < a.nights ? b : a))
+      : out.reduce((a, b) => (b.nights >= a.nights ? b : a));
+    pick.nights += Math.sign(diff);
+    diff -= Math.sign(diff);
+  }
+  return out;
+}
+export const stopsOf = (t) => (t.route ? fitNights(t.route.stops, nights(t)) : [{ ...t.destination, nights: nights(t) }]);
+export function tripName(t) {
+  if (!t.route) return t.destination.city;
+  const { stops } = t.route;
+  if (stops.length === 1) return stops[0].city;
+  const names = [...new Set(stops.map((s) => s.country))];
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} e ${names.at(-1)}` : names[0];
+}
+// Lo spostamento verso la tappa i, se vale ancora (stessa città di partenza)
+export function legTo(t, i) {
+  const stops = stopsOf(t);
+  const leg = i > 0 && stops[i]?.leg;
+  return leg && leg.from === stops[i - 1].query ? leg : null;
+}
+export function setLeg(t, i, leg) {
+  const stops = stopsOf(t);
+  return { ...t, route: { ...t.route, stops: stops.map((s, n) => (n === i ? { ...s, leg: leg && { ...leg, from: stops[i - 1].query } } : s)) } };
+}
+export const minNights = (t) => t.route?.stops.length || 1;
+
+const gates = (route) => route.stops.map((s) => s.gate).filter(Boolean);
+export const returnFrom = (t) => (t.route && !t.route.returnFirst && gates(t.route).at(-1)) || t.destination;
+export const isOpenJaw = (t) => returnFrom(t).iata !== t.destination.iata;
+
+// Gli alberghi: "hotel" è la prima tappa, poi "hotel1", "hotel2"…
+export const stopIndex = (kind) => Number(kind.slice(5)) || 0;
+export const hotelKind = (i) => (i ? `hotel${i}` : 'hotel');
+export const hotelKinds = (t) => stopsOf(t).map((_, i) => hotelKind(i));
+export const kindsOf = (t) => ['flight', ...hotelKinds(t)];
+export function stay(t, kind) {
+  const stops = stopsOf(t);
+  const i = stopIndex(kind);
+  const checkIn = addDaysIso(t.dep, stops.slice(0, i).reduce((n, s) => n + s.nights, 0));
+  return { stop: stops[i], checkIn, checkOut: addDaysIso(checkIn, stops[i].nights) };
+}
+
+const sameCity = (a, b) => (a.query || a.city) === (b.query || b.city);
+// Cambia le tappe: la durata segue le notti, gli alberghi restano legati alla loro città
+export function setRoute(trip, route, mainGate) {
+  const old = stopsOf(trip);
+  const moved = {};
+  for (const k of [...hotelKinds(trip), ...route.stops.map((_, i) => hotelKind(i))]) moved[k] = null;
+  route.stops.forEach((s, i) => {
+    const from = old.findIndex((o) => sameCity(o, s) || (!trip.route && o.city === s.city));
+    if (from >= 0) moved[hotelKind(i)] = trip[hotelKind(from)] || null;
+  });
+  const next = { ...trip, ...moved, route, destination: gates(route)[0] || mainGate };
+  return setDates(next, { dep: trip.dep, ret: addDaysIso(trip.dep, route.stops.reduce((n, s) => n + s.nights, 0)), center: trip.center });
+}
+// Torna a una meta sola
+export function setDestination(trip, destination) {
+  const clear = Object.fromEntries(hotelKinds(trip).map((k) => [k, null]));
+  return { ...trip, ...clear, route: null, destination };
+}
+
 export const roomsFor = (trip) => trip.rooms || Math.ceil(trip.group.adults / 2);
 
 // Le "firme" dicono per quali parametri vale un prezzo: se cambiano, il prezzo non conta più.
 const who = (t) => `${t.group.adults}+${t.group.childrenAges.join(',')}`;
+const back = (t) => (isOpenJaw(t) ? [returnFrom(t).iata] : []);
 export const flightSig = (t, dep = t.dep) =>
-  [t.origin.iata, t.destination.iata, dep, addDaysIso(dep, nights(t)), who(t), t.cabin].join('|');
-export const hotelSig = (t) => [t.destination.iata, t.dep, t.ret, who(t), roomsFor(t)].join('|');
-export const scanSig = (t) => [t.origin.iata, t.destination.iata, nights(t), who(t), t.cabin].join('|');
-export const sigOf = (t, kind) => (kind === 'flight' ? flightSig(t) : hotelSig(t));
+  [t.origin.iata, t.destination.iata, dep, addDaysIso(dep, nights(t)), who(t), t.cabin, ...back(t)].join('|');
+export function hotelSig(t, kind = 'hotel') {
+  const { stop, checkIn, checkOut } = stay(t, kind);
+  return [stop.query || stop.iata, checkIn, checkOut, who(t), roomsFor(t)].join('|');
+}
+export const scanSig = (t) => ['v2', t.origin.iata, t.destination.iata, nights(t), who(t), t.cabin, ...back(t)].join('|');
+export const sigOf = (t, kind) => (kind === 'flight' ? flightSig(t) : hotelSig(t, kind));
 
 export function currentQuote(trip, kind) {
   const q = trip[kind];
@@ -88,6 +168,7 @@ export function setDates(trip, { dep, ret, flex = trip.flex, center = dep }) {
     ret,
     flex,
     center,
+    route: trip.route ? { ...trip.route, stops: fitNights(trip.route.stops, n) } : null,
     items: trip.items.map((i) => (i.day !== null && i.day > n ? { ...i, day: null } : i))
   };
 }
@@ -107,7 +188,39 @@ export function candidateDates(trip, today = todayIso()) {
 
 export const scanRows = (trip) => (trip.scan?.sig === scanSig(trip) ? trip.scan.rows : {});
 
-const isDirect = (f) => f.outbound?.stops === 0 && (!f.inbound || f.inbound.stops === 0);
+// Vola di notte: il fornitore lo calcola sui singoli voli; per i dati più vecchi si guarda l'orario
+export const isNight = (leg) => leg.overnight ?? Boolean(leg.nextDay || leg.departureTime < '05:00');
+
+// Ciò che serve ai filtri, in forma compatta: [prezzo, scali, minuti, notte andata, notte ritorno]
+function summary(f) {
+  const legs = [f.outbound, f.inbound].filter(Boolean);
+  const unknown = legs.some((l) => !l.durationMinutes);
+  return [
+    f.price,
+    Math.max(...legs.map((l) => l.stops || 0)),
+    unknown ? null : Math.max(...legs.map((l) => l.durationMinutes)),
+    Number(isNight(f.outbound)),
+    f.inbound ? Number(isNight(f.inbound)) : null
+  ];
+}
+export const filtersOf = (t) => t.filters || { ...NO_FILTERS, stops: t.directOnly ? 0 : null };
+export const hasFilters = (t) => Object.values(filtersOf(t)).some((v) => v !== null);
+const passes = (f, [, stops, minutes, out, back]) =>
+  (f.stops === null || stops <= f.stops) &&
+  (f.hours === null || (minutes !== null && minutes <= f.hours * 60)) &&
+  (f.nightOut === null || out === Number(f.nightOut)) &&
+  (f.nightBack === null || back === null || back === Number(f.nightBack));
+
+// Solo le offerte che possono essere le più economiche con qualche combinazione di filtri
+function shortlist(items) {
+  const out = [];
+  const mins = (x) => x[2] ?? Infinity;
+  for (const s of items.map(summary).sort((a, b) => a[0] - b[0] || a[1] - b[1] || mins(a) - mins(b))) {
+    if (!out.some((o) => o[1] <= s[1] && mins(o) <= mins(s) && o[3] === s[3] && o[4] === s[4])) out.push(s);
+  }
+  return out;
+}
+
 const cheapest = (list) => list.reduce((m, x) => (!m || x.price < m.price ? x : m), null);
 
 export function withScanRow(trip, dep, items, at = Date.now()) {
@@ -118,8 +231,7 @@ export function withScanRow(trip, dep, items, at = Date.now()) {
       rows: {
         ...scanRows(trip),
         [dep]: {
-          price: cheapest(items)?.price ?? null,
-          direct: cheapest(items.filter(isDirect))?.price ?? null,
+          offers: shortlist(items),
           at
         }
       }
@@ -127,7 +239,7 @@ export function withScanRow(trip, dep, items, at = Date.now()) {
   };
 }
 
-export const rowPrice = (trip, row) => (row ? (trip.directOnly ? row.direct : row.price) : null);
+export const rowPrice = (trip, row) => row?.offers.find((o) => passes(filtersOf(trip), o))?.[0] ?? null;
 
 export const itemKey = (kind, item) =>
   kind === 'flight'
@@ -135,7 +247,7 @@ export const itemKey = (kind, item) =>
     : String(item.id || item.name);
 
 export const eligible = (trip, kind, items) =>
-  kind === 'flight' && trip.directOnly ? items.filter(isDirect) : items;
+  kind === 'flight' && hasFilters(trip) ? items.filter((i) => passes(filtersOf(trip), summary(i))) : items;
 
 const addPoint = (history, price, at) => [...history, { at, price }].slice(-MAX_HISTORY);
 
@@ -175,7 +287,7 @@ export function applyChecks(trip, checks) {
   let t = trip;
   for (const c of [...checks].sort((a, b) => a.at - b.at)) {
     const q = t[c.kind];
-    if (c.sig !== sigOf(t, c.kind) || q?.booked || (q?.sig === c.sig && q.checkedAt >= c.at)) continue;
+    if (!kindsOf(t).includes(c.kind) || c.sig !== sigOf(t, c.kind) || q?.booked || (q?.sig === c.sig && q.checkedAt >= c.at)) continue;
     t = applyResults(t, c.kind, c.items, c.at);
     if (c.kind === 'flight') t = withScanRow(t, t.dep, c.items, c.at);
   }
@@ -217,10 +329,12 @@ export function costs(trip) {
   const people = headcount(trip.group);
   const price = (kind) => currentQuote(trip, kind)?.item?.price ?? null;
   const flight = price('flight');
-  const hotel = price('hotel');
+  const hotels = hotelKinds(trip).map(price);
+  const hotel = hotels.every((p) => p === null) ? null : hotels.reduce((n, p) => n + (p || 0), 0);
+  const transfers = stopsOf(trip).reduce((n, _, i) => n + (legTo(trip, i)?.price || 0), 0);
   const extras = trip.items.reduce((sum, i) => sum + itemTotal(trip, i), 0);
-  const total = (flight || 0) + (hotel || 0) + extras;
-  return { flight, hotel, extras, total, perPerson: total / people, complete: flight !== null && hotel !== null };
+  const total = (flight || 0) + (hotel || 0) + transfers + extras;
+  return { flight, hotel, transfers, extras, total, perPerson: total / people, complete: flight !== null && hotels.every((p) => p !== null) };
 }
 
 export const itemTotal = (trip, item) =>
@@ -243,7 +357,7 @@ export function toRow(trip, userId, jobs = null) {
   return {
     id: trip.id,
     user_id: userId,
-    title: trip.destination.city,
+    title: tripName(trip),
     origin: trip.origin.iata,
     destination: trip.destination.iata,
     departure_date: trip.dep,

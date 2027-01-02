@@ -175,23 +175,64 @@ function normalizeFlightLeg(segs: any[], fallbackOrigin: string, fallbackDest: s
     durationMinutes: totalDur,
     stops: Math.max(0, list.length - 1),
     layovers,
+    overnight: list.some((s) => {
+      const [dep, arr] = [segDep(s), segArr(s)];
+      return (isoDay(dep) && isoDay(arr) > isoDay(dep)) || formatTime(dep) < "05:00";
+    }),
   };
 }
 
+// Open-jaw results come as one list of segments: the return starts on the return date
+function splitLegs(segments: any[], returnDate?: string) {
+  const back = (s: any) => s.legindicator === 1 || s.legIndicator === 1;
+  if (!returnDate) return [segments, []];
+  if (segments.some(back)) return [segments.filter((s) => !back(s)), segments.filter(back)];
+  const day = (s: any) => String(s.departureTime || s.departureDateTime || s.departTime || "").slice(0, 10);
+  const at = segments.findIndex((s, i) => i > 0 && day(s) >= returnDate);
+  return at < 0 ? [segments, []] : [segments.slice(0, at), segments.slice(at)];
+}
+
+// Hundreds of offers come back. Keep the cheapest ones, plus every offer that could be the best
+// for some combination of stops, duration and night flights, so the app can filter freely.
+function pickOffers(offers: any[]) {
+  const facts = (f: any) => {
+    const legs = [f.outbound, f.inbound].filter(Boolean);
+    return {
+      stops: Math.max(...legs.map((l: any) => l.stops)),
+      minutes: Math.max(...legs.map((l: any) => l.durationMinutes || Infinity)),
+      night: legs.map((l: any) => l.overnight).join(),
+    };
+  };
+  const best: any[] = [];
+  for (const f of offers) {
+    const x = facts(f);
+    if (!best.some((b) => b.x.stops <= x.stops && b.x.minutes <= x.minutes && b.x.night === x.night)) best.push({ f, x });
+  }
+  const direct = offers.filter((f) => facts(f).stops === 0);
+  return [...new Set([...offers.slice(0, 30), ...best.map((b) => b.f), ...direct.slice(0, 15)])]
+    .sort((a, b) => a.price - b.price);
+}
+
 async function handleFlights(token: string, params: any) {
-  const { origin, destination, departureDate, returnDate, passengers = 1, children = 0, cabin = "ECONOMY" } = params;
+  const { origin, destination, departureDate, returnDate, returnOrigin, passengers = 1, children = 0, cabin = "ECONOMY" } = params;
+  const openJaw = Boolean(returnDate && returnOrigin && returnOrigin !== destination);
   const payload: Record<string, unknown> = {
-    type: returnDate ? "RoundTrip" : "OneWay",
-    origin,
-    destination,
-    departureDate,
+    type: openJaw ? "MultiCity" : returnDate ? "RoundTrip" : "OneWay",
+    ...(openJaw
+      ? {
+        destinations: [
+          { origin, destination, departureDate },
+          { origin: returnOrigin, destination: origin, departureDate: returnDate },
+        ],
+      }
+      : { origin, destination, departureDate }),
     adults: Number(passengers) || 1,
     children: Number(children) || 0,
     infants: 0,
     cabin: mapCabin(cabin),
     currency: "USD",
   };
-  if (returnDate) payload.returnDate = returnDate;
+  if (returnDate && !openJaw) payload.returnDate = returnDate;
 
   const data = await withBackup(() => rsPost("/mcp/flight/search", token, payload, "USD"), 26_000);
   const rawList = Array.isArray(data?.result)
@@ -205,9 +246,7 @@ async function handleFlights(token: string, params: any) {
       : Array.isArray(item.segments)
         ? item.segments
         : [];
-    const outboundSegs = segments.filter((s: any) => s.legindicator === 0 || s.legIndicator === 0);
-    const inboundSegs = segments.filter((s: any) => s.legindicator === 1 || s.legIndicator === 1);
-    const primaryOut = outboundSegs.length > 0 ? outboundSegs : segments;
+    const [primaryOut, inboundSegs] = splitLegs(segments, returnDate);
     const firstSeg = primaryOut[0] || item;
 
     const airlineCode =
@@ -246,12 +285,10 @@ async function handleFlights(token: string, params: any) {
       price: Math.round(rawUsd * USD_TO_EUR),
       cabinLabel: cabin,
       outbound: normalizeFlightLeg(primaryOut, origin, destination),
-      inbound: returnDate && inboundSegs.length > 0 ? normalizeFlightLeg(inboundSegs, destination, origin) : null,
+      inbound: returnDate && inboundSegs.length > 0 ? normalizeFlightLeg(inboundSegs, returnOrigin || destination, origin) : null,
     };
-  }).filter((f: any) => f.price > 0).sort((a: any, b: any) => a.price - b.price);
-  // Hundreds of offers come back: keep the cheapest ones, and always some direct flights
-  const direct = offers.filter((f: any) => f.outbound.stops === 0 && (!f.inbound || f.inbound.stops === 0));
-  return [...new Set([...offers.slice(0, 30), ...direct.slice(0, 15)])];
+  }).filter((f: any) => f.price > 0 && (!returnDate || f.inbound)).sort((a: any, b: any) => a.price - b.price);
+  return pickOffers(offers);
 }
 
 async function handleHotels(token: string, params: any) {
@@ -261,7 +298,7 @@ async function handleHotels(token: string, params: any) {
   const destList = Array.isArray(destRes?.result)
     ? destRes.result
     : destRes?.result?.destinations || destRes?.destinations || [];
-  const firstDest = Array.isArray(destList) ? destList[0] : null;
+  const firstDest = Array.isArray(destList) ? destList.find((d: any) => d.type !== "Hotel") || destList[0] : null;
   if (!firstDest?.destinationId && !firstDest?.id) {
     return [];
   }
@@ -293,7 +330,7 @@ async function handleHotels(token: string, params: any) {
       lat,
       long,
       currency: "USD",
-      limit: 20,
+      limit: 50,
     },
     "USD",
   );
@@ -307,7 +344,7 @@ async function handleHotels(token: string, params: any) {
     : hotelRes?.result?.hotels || hotelRes?.hotels || [];
   const list = Array.isArray(rawHotels) ? rawHotels : [];
 
-  return list.slice(0, 20).map((h: any, idx: number) => {
+  const hotels = list.slice(0, 50).map((h: any, idx: number) => {
     const totalUsd = Number(h.ourprice ?? h.totalRate ?? h.price ?? h.minPrice ?? 0);
     const totalPrice = Math.round(totalUsd * USD_TO_EUR);
     const pricePerNight = Math.max(1, Math.round(totalPrice / nights));
@@ -345,6 +382,11 @@ async function handleHotels(token: string, params: any) {
       amenities: facilities.slice(0, 3),
     };
   }).filter((h: any) => h.totalPrice > 0);
+  // Results can include nearby cities (Osaka for Nara): prefer the requested one
+  const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const city = plain(String(query).split(",")[0].trim());
+  const inCity = hotels.filter((h: any) => plain(h.area).includes(city));
+  return inCity.length >= 3 ? inCity : hotels;
 }
 
 async function handleActivities(token: string, params: any) {

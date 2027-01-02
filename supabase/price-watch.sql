@@ -6,7 +6,7 @@ create table if not exists public.price_checks (
   id bigint generated always as identity primary key,
   trip_id uuid not null references public.trips(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
-  kind text not null check (kind in ('flight', 'hotel')),
+  kind text not null check (kind ~ '^(flight|hotel[1-9]?)$'),
   sig text not null,
   checked_at timestamptz not null default now(),
   items jsonb not null default '[]'::jsonb

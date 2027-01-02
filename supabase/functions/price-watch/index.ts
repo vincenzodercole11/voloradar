@@ -1,5 +1,5 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { comparePrice, dropMessage, isDirect, keyOf } from "./drops.js";
+import { comparePrice, dropMessage, followed } from "./drops.js";
 import { notifyUser, pushKeys } from "./push.ts";
 
 // Daily price check for saved trips, started by pg_cron (see supabase/price-watch.sql).
@@ -9,7 +9,7 @@ const URL_ = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
 const db = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 
-const MAX_TRIPS = 4;
+const MAX_TRIPS = 2; // long-haul searches take about a minute
 const WORKERS = 2;
 const HOUR = 3600_000;
 
@@ -29,14 +29,13 @@ async function search(action: string, params: unknown): Promise<any[]> {
 }
 
 // Returns the offers found, null if there is nothing to check, false if the check failed
-async function checkKind(trip: any, kind: "flight" | "hotel"): Promise<any[] | null | false> {
+async function checkKind(trip: any, kind: string): Promise<any[] | null | false> {
   const job = trip.jobs?.[kind];
   if (!job) return null;
   try {
     const items = await search(kind === "flight" ? "flights" : "hotels", job.params);
-    const direct = items.find(isDirect);
-    const pinned = job.pin && items.find((i) => keyOf(kind, i) === job.pin);
-    const keep = [...new Set([items[0], kind === "flight" ? direct : null, pinned].filter(Boolean))];
+    // The cheapest, the cheapest with the trip's filters and the chosen one
+    const keep = [...new Set([items[0], followed(kind, { ...job, pin: null }, items), followed(kind, job, items)].filter(Boolean))];
     const { error } = await db.from("price_checks").insert({
       trip_id: trip.trip_id,
       user_id: trip.user_id,
@@ -65,7 +64,7 @@ async function notifyDrops(trip: any, results: Record<string, any[] | null | fal
     if (drop) drops.push(drop);
   }
   // If no device could be reached, keep the old prices: the next check tries again
-  if (drops.length && !(await notifyUser(db, trip.user_id, dropMessage(trip.trip_id, trip.jobs.city, drops)))) return;
+  if (drops.length && !(await notifyUser(db, trip.user_id, dropMessage(trip.trip_id, trip.jobs.name, drops)))) return;
   const { error: failed } = await db.from("price_watch_state").update({ refs }).eq("trip_id", trip.trip_id);
   if (failed) throw failed;
 }
@@ -73,11 +72,18 @@ async function notifyDrops(trip: any, results: Record<string, any[] | null | fal
 async function run(trips: any[]) {
   const worker = async () => {
     for (let trip = trips.shift(); trip; trip = trips.shift()) {
-      const [flight, hotel] = await Promise.all([checkKind(trip, "flight"), checkKind(trip, "hotel")]);
-      await notifyDrops(trip, { flight, hotel })
+      const results: Record<string, any[] | null | false> = {};
+      const hotels = Object.keys(trip.jobs || {}).filter((k) => /^hotel\d?$/.test(k)).slice(0, 10);
+      await Promise.all([
+        checkKind(trip, "flight").then((r) => { results.flight = r; }),
+        (async () => {
+          for (const k of hotels) results[k] = await checkKind(trip, k);
+        })(),
+      ]);
+      await notifyDrops(trip, results)
         .catch((err) => console.warn(`notification failed for trip ${trip.trip_id}:`, err?.message));
       // On failure the claim already schedules a new attempt in 2 hours
-      if (flight !== false && hotel !== false) {
+      if (!Object.values(results).includes(false)) {
         await db.from("price_watch_state")
           .update({ next_at: new Date(Date.now() + 23.5 * HOUR).toISOString() })
           .eq("trip_id", trip.trip_id);

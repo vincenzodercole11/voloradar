@@ -1,7 +1,7 @@
 // Ricerche prezzi: cache, richieste in corso e applicazione dei risultati al viaggio giusto.
 import {
-  applyResults, candidateDates, currentQuote, flightSig, hotelSig, itemKey, needsRefresh, nights,
-  roomsFor, scanRows, scanSig, sigOf, todayIso, withScanRow
+  applyResults, candidateDates, currentQuote, filtersOf, flightSig, hotelKind, hotelKinds, isOpenJaw, itemKey, kindsOf, needsRefresh, nights,
+  returnFrom, roomsFor, scanRows, scanSig, sigOf, stay, stopsOf, todayIso, tripName, withScanRow
 } from './trip.js';
 import { searchName } from '../airports.js';
 import { addDaysIso } from '../italianCalendar.js';
@@ -14,22 +14,26 @@ export const flightParams = (trip, dep = trip.dep) => ({
   destination: trip.destination.iata,
   departureDate: dep,
   returnDate: addDaysIso(dep, nights(trip)),
+  ...(isOpenJaw(trip) ? { returnOrigin: returnFrom(trip).iata } : {}),
   passengers: trip.group.adults,
   children: trip.group.childrenAges.length,
   childrenAges: trip.group.childrenAges,
   cabin: trip.cabin
 });
 
-export const hotelParams = (trip) => ({
-  cityName: searchName(trip.destination),
-  cityCode: trip.destination.iata,
-  checkIn: trip.dep,
-  checkOut: trip.ret,
-  guests: trip.group.adults,
-  children: trip.group.childrenAges.length,
-  childrenAges: trip.group.childrenAges,
-  rooms: roomsFor(trip)
-});
+export function hotelParams(trip, kind = 'hotel') {
+  const { stop, checkIn, checkOut } = stay(trip, kind);
+  return {
+    cityName: searchName(stop),
+    cityCode: stop.iata || stop.gate?.iata || trip.destination.iata,
+    checkIn,
+    checkOut,
+    guests: trip.group.adults,
+    children: trip.group.childrenAges.length,
+    childrenAges: trip.group.childrenAges,
+    rooms: roomsFor(trip)
+  };
+}
 
 // Cosa deve cercare il controllo giornaliero sul server (funzione "price-watch")
 export function watchJobs(trip) {
@@ -39,12 +43,17 @@ export function watchJobs(trip) {
     return {
       action, params, sig: sigOf(trip, kind),
       pin: q?.mode === 'pin' ? itemKey(kind, q.item) : null,
-      direct: kind === 'flight' && trip.directOnly,
+      filters: kind === 'flight' ? filtersOf(trip) : null,
+      city: kind === 'flight' ? trip.destination.city : stay(trip, kind).stop.city,
       price: q?.item?.price ?? null, // ultimo prezzo visto nell'app: l'avviso parte da qui
       at: q?.checkedAt ?? null
     };
   };
-  return { city: trip.destination.city, flight: job('flight', 'flights', flightParams(trip)), hotel: job('hotel', 'hotels', hotelParams(trip)) };
+  return {
+    name: tripName(trip),
+    flight: job('flight', 'flights', flightParams(trip)),
+    ...Object.fromEntries(hotelKinds(trip).map((k) => [k, job(k, 'hotels', hotelParams(trip, k))]))
+  };
 }
 
 export function createQuotes({ store, search, onChange = () => {} }) {
@@ -76,23 +85,23 @@ export function createQuotes({ store, search, onChange = () => {} }) {
     return job;
   }
 
-  const keyOf = (trip, kind, dep) => `${kind}:${kind === 'flight' ? flightSig(trip, dep) : hotelSig(trip)}`;
+  const keyOf = (trip, kind, dep) => (kind === 'flight' ? `flight:${flightSig(trip, dep)}` : `hotel:${sigOf(trip, kind)}`);
 
   const loadFlights = (trip, dep, force) =>
     load(keyOf(trip, 'flight', dep), 'flights', flightParams(trip, dep), force);
 
-  const loadHotels = (trip, force) =>
-    load(keyOf(trip, 'hotel'), 'hotels', hotelParams(trip), force);
+  const loadHotels = (trip, kind, force) =>
+    load(keyOf(trip, kind), 'hotels', hotelParams(trip, kind), force);
 
   async function refreshKind(id, kind, force) {
     const trip = store.get(id);
-    if (!trip || trip[kind]?.booked) return;
+    if (!trip || trip[kind]?.booked || !kindsOf(trip).includes(kind)) return;
     const sig = sigOf(trip, kind);
-    const res = await (kind === 'flight' ? loadFlights(trip, trip.dep, force) : loadHotels(trip, force));
+    const res = await (kind === 'flight' ? loadFlights(trip, trip.dep, force) : loadHotels(trip, kind, force));
     if (!res) return;
     store.update(id, (t) => {
       // Nel frattempo date o gruppo possono essere cambiati: il risultato non vale più
-      if (sigOf(t, kind) !== sig || t[kind]?.booked) return t;
+      if (!kindsOf(t).includes(kind) || sigOf(t, kind) !== sig || t[kind]?.booked) return t;
       // Stessa rilevazione già registrata (es. riapertura dalla cache)
       if (t[kind]?.sig === sig && t[kind].checkedAt === res.at) return t;
       let next = applyResults(t, kind, res.items, res.at);
@@ -101,11 +110,11 @@ export function createQuotes({ store, search, onChange = () => {} }) {
     });
   }
 
-  async function scan(id, force) {
+  async function scan(id, force, retry = true) {
     const trip = store.get(id);
     if (!trip || trip.flight?.booked || !trip.flex) return;
     const sig = scanSig(trip);
-    const queue = candidateDates(trip).filter((d) => d !== trip.dep && (force || (!scanRows(trip)[d] && !errors.has(keyOf(trip, 'flight', d)))));
+    const queue = candidateDates(trip).filter((d) => d !== trip.dep && (force || (!scanRows(trip)[d] && (!retry || !errors.has(keyOf(trip, 'flight', d))))));
     const worker = async () => {
       while (queue.length) {
         const dep = queue.shift();
@@ -116,7 +125,17 @@ export function createQuotes({ store, search, onChange = () => {} }) {
       }
     };
     await Promise.all(Array.from({ length: SCAN_PARALLEL }, worker));
+    // Un secondo tentativo per le date che non hanno risposto
+    if (retry) await scan(id, false, false);
   }
+
+  // Il volo insieme agli alberghi, questi uno alla volta: con troppe richieste il fornitore rallenta
+  const refreshAll = (id, kinds, force) => Promise.all([
+    kinds.includes('flight') && refreshKind(id, 'flight', force('flight')),
+    (async () => {
+      for (const k of kinds) if (k !== 'flight') await refreshKind(id, k, force(k));
+    })()
+  ]);
 
   const isPast = (trip) => trip.dep < todayIso();
 
@@ -125,15 +144,15 @@ export function createQuotes({ store, search, onChange = () => {} }) {
     async ensure(id) {
       const trip = store.get(id);
       if (!trip || isPast(trip)) return;
-      const due = ['flight', 'hotel'].filter((k) => needsRefresh(trip, k) && !errors.has(keyOf(trip, k)));
-      await Promise.all(due.map((k) => refreshKind(id, k, Boolean(currentQuote(trip, k)))));
+      const due = kindsOf(trip).filter((k) => needsRefresh(trip, k) && !errors.has(keyOf(trip, k)));
+      await refreshAll(id, due, (k) => Boolean(currentQuote(trip, k)));
       const t = store.get(id);
       if (t && !errors.has(keyOf(t, 'flight'))) await scan(id, false);
     },
     async refresh(id) {
       const trip = store.get(id);
       if (!trip || isPast(trip)) return;
-      await Promise.all(['flight', 'hotel'].map((k) => refreshKind(id, k, true)));
+      await refreshAll(id, kindsOf(trip), () => true);
       const t = store.get(id);
       if (t && !errors.has(keyOf(t, 'flight'))) await scan(id, true);
     },
@@ -143,7 +162,7 @@ export function createQuotes({ store, search, onChange = () => {} }) {
     // Elenco opzioni per il pannello di scelta
     async options(id, kind) {
       const trip = store.get(id);
-      const res = await (kind === 'flight' ? loadFlights(trip, trip.dep) : loadHotels(trip));
+      const res = await (kind === 'flight' ? loadFlights(trip, trip.dep) : loadHotels(trip, kind));
       if (res) await refreshKind(id, kind, false); // dopo un errore, il totale si completa da qui
       return res?.items || null;
     },
@@ -153,11 +172,21 @@ export function createQuotes({ store, search, onChange = () => {} }) {
       return errors.has(key) ? 'error' : 'idle';
     },
     busy: (trip) =>
-      ['flight', 'hotel'].some((k) => running.has(keyOf(trip, k))) ||
+      kindsOf(trip).some((k) => running.has(keyOf(trip, k))) ||
       candidateDates(trip).some((d) => running.has(keyOf(trip, 'flight', d))),
+    // Voli di sola andata tra due tappe
+    async legFlights(trip, i) {
+      const stops = stopsOf(trip);
+      const [from, to] = [stops[i - 1].gate, stops[i].gate];
+      const params = { ...flightParams(trip, stay(trip, hotelKind(i)).checkIn), origin: from.iata, destination: to.iata };
+      delete params.returnDate;
+      delete params.returnOrigin;
+      return (await load(`leg:${JSON.stringify(params)}`, 'flights', params))?.items || null;
+    },
     async activities(trip) {
-      const res = await load(`act:${trip.destination.iata}:${trip.dep}`, 'activities', {
-        cityName: searchName(trip.destination),
+      const cityName = searchName(stopsOf(trip)[0]);
+      const res = await load(`act:${cityName}:${trip.dep}`, 'activities', {
+        cityName,
         cityCode: trip.destination.iata,
         startDate: trip.dep
       });

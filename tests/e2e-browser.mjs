@@ -245,7 +245,7 @@ const MOCK_SCRIPT = `
     if (mock.mode === 'empty') return new Response('{"ok":true,"items":[]}');
     const day = Number(params.departureDate?.slice(8) || 0);
     const leg = (o, d, stops) => ({ origin: o, destination: d, departureTime: '09:00', arrivalTime: '12:10', durationMinutes: 190 + stops * 120, stops, layovers: stops ? ['FRA', 'MUC'] : [] });
-    const flight = (code, name, price, stops) => ({ id: code, airlineCode: code, airlineName: name, flightNumber: code + ' 1', price: price + mock.bump, outbound: leg('ROM', 'LIS', stops), inbound: leg('LIS', 'ROM', stops) });
+    const flight = (code, name, price, stops) => ({ id: code, airlineCode: code, airlineName: name, flightNumber: code + ' 1', price: price + mock.bump, outbound: { ...leg('ROM', 'LIS', stops), overnight: stops > 0 }, inbound: params.returnDate ? leg('LIS', 'ROM', stops) : null });
     const items = {
       flights: [flight('AZ', 'ITA Airways', 300 + (day % 7) * 20, 0), flight('LH', '<b>Lufthansa</b>', 200 + (day % 7) * 20, 2)],
       hotels: [{ id: 'h1', name: 'Casa Alfama', area: 'Alfama', rating: 8.9, totalPrice: 500 + mock.bump }, { id: 'h2', name: 'Hotel Baixa', area: 'Baixa', rating: 9.2, totalPrice: 700 }],
@@ -350,7 +350,7 @@ async function runBrowserE2ETests() {
     const tracked = await step('scelta volo, diretti e andamento', `
       await tap('[data-do="open-flight"]'); await wait(() => $('[data-opt]'), 'opzioni volo');
       const all = $$('[data-opt]').length;
-      await tap('#direct'); const direct = $$('[data-opt]').length;
+      await tap('.filters summary'); await tap('[data-seg="stops"][data-val="0"]'); const direct = $$('[data-opt]').length;
       await tap('[data-opt]');
       const pinned = total();
       __mock.bump = -30; await tap('[data-do="refresh"]'); await wait(() => $('.status .down'), 'calo prezzo'); await idle();
@@ -458,7 +458,7 @@ async function runBrowserE2ETests() {
     await cdp.send('ServiceWorker.deliverPushMessage', {
       origin: new URL(baseUrl).origin,
       registrationId: await registration,
-      data: JSON.stringify(dropMessage('x1', 'Lisbona', [{ kind: 'flight', price: 228, by: 45 }]))
+      data: JSON.stringify(dropMessage('x1', 'Lisbona', [{ kind: 'flight', city: 'Lisbona', price: 228, by: 45 }]))
     });
     const shown = await step('notifica ricevuta', `
       const reg = await navigator.serviceWorker.ready; let n = [];
@@ -485,6 +485,64 @@ async function runBrowserE2ETests() {
       await tap('[data-do="delete-trip"]');
       await wait(() => Object.keys(__mock.readDb().trips).length === 0, 'eliminato dal cloud'); return true;`);
     assert.equal(removed, true);
+
+    const tour = await step('itinerario in più Paesi', `
+      await tap('[data-do="new-trip"]');
+      const countries = $$('#placeList .option').length;
+      type('#placeInput', 'giappone'); key('#placeInput', 'Enter');
+      const pick = (name) => tap($$('[data-city]').find((b) => b.querySelector('.row-title').textContent === name));
+      await pick('Tokyo'); await pick('Kyoto');
+      await tap('#addCountry'); type('#placeInput', 'corea del s'); key('#placeInput', 'Enter');
+      await pick('Seul');
+      const order = $$('#cityList .is-active').map((b) => b.innerText.replace(/\\s+/g, ' ').trim());
+      await tap('#citiesOk');
+      await tap('[data-month="1"]'); await tap($$('[data-iso]')[9]); await tap($$('[data-iso]')[11]);
+      const tooShort = $('#datesOk').disabled;
+      await tap($$('[data-iso]')[9]); await tap($$('[data-iso]')[17]); await tap('#datesOk');
+      const from = __mock.calls.length;
+      await tap('[data-pick="coppia"]'); await wait(() => $('.trip'), 'viaggio');
+      const hotels = (n) => wait(() => $$('[data-do="open-hotel"] .row-price').filter((p) => p.textContent).length === n && $$('[data-do="open-hotel"]').length === n, n + ' hotel');
+      await hotels(3); await idle();
+      const calls = __mock.calls.slice(from), f = calls.find((c) => c.action === 'flights').params;
+      const cities = () => $$('.stop').map((s) => s.firstElementChild.textContent + ' ' + s.lastElementChild.textContent.split(' · ')[1]);
+      const out = { countries, order, tooShort, title: $('h1').innerText, stops: cities(), arrive: f.destination, back: f.returnOrigin,
+        hotels: calls.filter((c) => c.action === 'hotels').map((c) => c.params.cityName), total: total(), flight: $('[data-do="open-flight"] .row-price').textContent, fits: noOverflow() };
+      // Spostamenti: treno a mano, volo dalla ricerca
+      await tap('[data-do="open-leg"][data-arg="1"]'); out.maps = $('.sheet-body a').href;
+      type('#legPrice', '240'); await tap('#legForm [type=submit]'); out.train = total() - out.total;
+      await tap('[data-do="open-leg"][data-arg="2"]'); await wait(() => $('[data-opt]'), 'voli interni');
+      const leg = __mock.calls.at(-1).params; out.leg = [leg.origin, leg.destination, leg.returnDate || null];
+      await tap('[data-opt]'); out.withFlight = total() > out.total + 240; out.legs = $$('.leg .row-title').map((x) => x.textContent);
+      await tap('[data-do="edit-stops"]');
+      await tap('[data-step="n1"][data-by="1"]'); await tap('[data-drop="2"]');
+      out.sheetFits = $('#sheet').scrollWidth <= innerWidth;
+      await tap('#routeOk'); await hotels(2); await idle();
+      out.edited = cities(); out.newTitle = $('h1').innerText;
+      await tap('[data-do="open-flight"]'); await wait(() => $('[data-opt]'), 'voli');
+      await tap('.filters summary'); await tap('[data-seg="nightOut"][data-val="true"]');
+      out.night = $$('[data-opt]').length; out.summary = $('.filters summary .muted').textContent;
+      $('#hours').value = '4'; $('#hours').dispatchEvent(new Event('change', { bubbles: true }));
+      out.none = Boolean($('#noFilters')); await tap('#noFilters'); out.all = $$('[data-opt]').length;
+      await tap('[data-close]'); await tap('[data-do="delete-trip"]');
+      return out;`);
+    assert.equal(tour.countries, 8, 'Paesi proposti subito');
+    assert.deepEqual(tour.order.map((x) => x.match(/^\S+/)[0]), ['Tokyo', 'Kyoto', 'Seul']);
+    assert.equal(tour.tooShort, true, 'tre città richiedono almeno tre notti');
+    assert.equal(tour.title, 'Giappone e Corea del Sud');
+    assert.deepEqual(tour.stops, ['Tokyo 3 notti', 'Kyoto 3 notti', 'Seul 2 notti']);
+    assert.deepEqual([tour.arrive, tour.back], ['TYO', 'SEL']);
+    assert.deepEqual(tour.hotels, ['Tokyo, Japan', 'Kyoto, Japan', 'Seoul, South Korea']);
+    assert.equal(tour.total, 1500 + Number(tour.flight.replace(/\D/g, '')));
+    assert.match(tour.maps, /origin=Tokyo.*destination=Kyoto.*travelmode=transit/);
+    assert.equal(tour.train, 240);
+    assert.deepEqual(tour.leg, ['OSA', 'SEL', null]);
+    assert.equal(tour.withFlight, true);
+    assert.deepEqual(tour.legs, ['Treno', 'Volo']);
+    assert.deepEqual([tour.fits, tour.sheetFits], [true, true]);
+    assert.deepEqual(tour.edited, ['Tokyo 3 notti', 'Kyoto 4 notti']);
+    assert.equal(tour.newTitle, 'Giappone');
+    assert.deepEqual([tour.night, tour.none, tour.all], [1, true, 2]);
+    assert.match(tour.summary, /andata di notte/);
 
     const offline = await step('servizio non disponibile', `
       __mock.mode = 'error';

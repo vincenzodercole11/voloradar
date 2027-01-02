@@ -1,17 +1,20 @@
 // Collega stato, ricerche, account e interfaccia.
 import { search } from './api.js';
-import { placeFrom } from './airports.js';
+import { placeFrom, searchName } from './airports.js';
+import { citiesOf, countryNamed, countryOf, customCity } from './countries.js';
 import { createStore } from './core/store.js';
 import { createQuotes } from './core/quotes.js';
 import { createSync } from './core/sync.js';
 import {
-  applyResults, bookItem, createTrip, currentQuote, normalizeGroup, pinItem, setDates, shiftDeparture
+  applyResults, bookItem, createTrip, currentQuote, filtersOf, minNights, nights, normalizeGroup, pinItem, setDates, setDestination, setLeg, setRoute,
+  shiftDeparture, stopsOf, tripName
 } from './core/trip.js';
+import { addDaysIso } from './italianCalendar.js';
 import * as cloud from './supabaseClient.js';
 import { disablePush, enablePush, pushStatus } from './push.js';
 import { homeView, tripView } from './ui/views.js';
 import {
-  accountSheet, addItemSheet, budgetSheet, datesSheet, editItemSheet, groupSheet, placeSheet, quoteSheet
+  accountSheet, addItemSheet, budgetSheet, citiesSheet, datesSheet, editItemSheet, groupSheet, legSheet, mergeStops, placeSheet, quoteSheet, routeSheet
 } from './ui/sheets.js';
 
 const root = document.getElementById('app');
@@ -59,7 +62,7 @@ function render() {
   }
   const key = root.contains(document.activeElement) ? document.activeElement.dataset.key : null;
   root.innerHTML = trip ? tripView({ trip, user: name, quotes, push }) : homeView({ trips: store.list(), user: name });
-  document.title = trip ? `${trip.destination.city} · OurTrip` : 'OurTrip';
+  document.title = trip ? `${tripName(trip)} · OurTrip` : 'OurTrip';
   if (key) root.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
 }
 
@@ -88,8 +91,8 @@ function change(fn) {
 
 const tripActions = {
   update: change,
-  setDirect: (directOnly) => change((t) => {
-    const next = { ...t, directOnly };
+  setFilters: (patch) => change((t) => {
+    const next = { ...t, filters: { ...filtersOf(t), ...patch } };
     // Il "più economico" cambia con il filtro: va ricalcolato dalla ricerca
     return currentQuote(t, 'flight')?.mode === 'auto' ? { ...next, flight: null } : next;
   }),
@@ -104,6 +107,69 @@ const tripActions = {
   })),
   removeItem: (id) => change((t) => ({ ...t, items: t.items.filter((i) => i.id !== id) }))
 };
+
+// ---------- Tappe ----------
+function pickCities(countries, selected, onPick, active) {
+  citiesSheet({
+    countries,
+    active,
+    selected,
+    citiesOf,
+    custom: customCity,
+    onPick,
+    onAddCountry: (picked) => placeSheet({
+      title: 'Quale altro Paese?',
+      onCountry: (c) => pickCities(countries.some((x) => x.iso === c.iso) ? countries : [...countries, c], picked, onPick, c.iso)
+    })
+  });
+}
+const countriesIn = (stops) => [...new Set(stops.map((s) => s.country))].map(countryNamed);
+// L'aeroporto della prima città che ne ha uno, o quello principale del Paese
+const firstGate = (stops) => stops.find((s) => s.gate)?.gate || citiesOf(countriesIn(stops)[0].iso).find((c) => c.gate).gate;
+
+// Una città sola con il suo aeroporto è una meta semplice
+function withStops(trip, { stops, returnFirst = false }) {
+  const [only] = stops;
+  if (stops.length === 1 && only.gate?.city === only.city) {
+    const t = trip.route || trip.destination.iata !== only.gate.iata ? setDestination(trip, only.gate) : trip;
+    return only.nights && only.nights !== nights(t) ? setDates(t, { dep: t.dep, ret: addDaysIso(t.dep, only.nights), center: t.center }) : t;
+  }
+  return setRoute(trip, { returnFirst, stops }, firstGate(stops));
+}
+
+function editRoute(draft) {
+  routeSheet({
+    dep: tripNow().dep,
+    ...draft,
+    onSave(next, s) { change((t) => withStops(t, next)); s.close(); },
+    onCities: (now) => pickCities(countriesIn(now.stops), now.stops, (cities) => editRoute({
+      ...now,
+      stops: mergeStops(now.stops, cities, now.stops.reduce((n, s) => n + s.nights, 0))
+    })),
+    onPlace: editPlace
+  });
+}
+
+function editPlace() {
+  placeSheet({
+    title: 'Dove andiamo?',
+    exclude: tripNow().origin.iata,
+    onPick(destination, s) { change((t) => setDestination(t, destination)); s.close(); },
+    onCountry: (country) => pickCities([country], [], (cities) =>
+      editRoute({ stops: mergeStops([], cities, nights(tripNow())) }))
+  });
+}
+
+function editStops() {
+  const trip = tripNow();
+  if (trip.route) return editRoute({ stops: stopsOf(trip), returnFirst: trip.route.returnFirst });
+  const { destination } = trip;
+  const country = countryOf(destination.iata);
+  if (!country) return editPlace();
+  const here = citiesOf(country.iso).find((c) => c.city === destination.city) ||
+    { city: destination.city, query: searchName(destination), gate: destination, country: country.name };
+  pickCities([country], [here], (cities) => editRoute({ stops: mergeStops([], cities, nights(trip)) }));
+}
 
 function newTrip() {
   const p = store.profile();
@@ -121,17 +187,21 @@ function newTrip() {
     exclude: origin.iata,
     origin,
     onOrigin: askOrigin,
-    onPick: (destination) => datesSheet({
+    onPick: (destination) => askDates(destination),
+    onCountry: (country) => pickCities([country], [], (cities) => askDates(firstGate(cities), cities))
+  });
+  const askDates = (destination, cities) => datesSheet({
+      min: cities?.length,
       onPick: (dates) => groupSheet({
         store,
         selected: store.profile().activeGroupId,
         onPick(group, sheet) {
           sheet.close();
-          const trip = store.add(createTrip({ origin, destination, ...dates, group }));
+          const base = createTrip({ origin, destination, ...dates, group });
+          const trip = store.add(cities ? withStops(base, { stops: mergeStops([], cities, nights(base)) }) : base);
           location.hash = `#/t/${trip.id}`;
         }
       })
-    })
   });
   askDestination();
 }
@@ -159,31 +229,31 @@ const actions = {
   unwatch: () => change((t) => ({ ...t, watch: false })),
   refresh: () => quotes.refresh(currentId()),
   'pick-date': (dep) => change((t) => (dep === t.dep ? t : shiftDeparture(t, dep))),
-  'edit-destination': () => placeSheet({
-    title: 'Dove andiamo?',
-    exclude: tripNow().origin.iata,
-    onPick(destination, s) { change((t) => ({ ...t, destination })); s.close(); }
-  }),
+  'edit-destination': () => (tripNow().route ? editStops() : editPlace()),
+  'edit-stops': editStops,
   'edit-origin': () => placeSheet({
     title: 'Da dove partite?',
     exclude: tripNow().destination.iata,
     onPick(origin, s) { change((t) => ({ ...t, origin })); s.close(); }
   }),
-  'edit-dates': () => datesSheet({ ...tripNow(), onPick(d, s) { change((t) => setDates(t, d)); s.close(); } }),
+  'edit-dates': () => datesSheet({ ...tripNow(), min: minNights(tripNow()), onPick(d, s) { change((t) => setDates(t, d)); s.close(); } }),
   'edit-group': () => groupSheet({
     store,
     selected: tripNow().group.id,
     onPick(group, s) { change((t) => ({ ...t, group: normalizeGroup(group), rooms: null })); s.close(); }
   }),
   'edit-budget': () => budgetSheet({ trip: tripNow(), onSave: (budget) => change((t) => ({ ...t, budget })) }),
+  'open-leg': (i) => legSheet({
+    getTrip: tripNow, index: Number(i), quotes, onSave: (leg) => change((t) => setLeg(t, Number(i), leg))
+  }),
   'open-flight': () => openQuote('flight'),
-  'open-hotel': () => openQuote('hotel'),
+  'open-hotel': (kind) => openQuote(kind || 'hotel'),
   'add-item': () => addItemSheet({ getTrip: tripNow, quotes, actions: tripActions }),
   'edit-item': (id) => editItemSheet({ getTrip: tripNow, id, actions: tripActions }),
   'delete-trip'() {
     const trip = store.remove(currentId());
     location.hash = '#/';
-    toast(`Viaggio a ${trip.destination.city} eliminato.`, () => store.add(trip));
+    toast(`Viaggio eliminato: ${tripName(trip)}.`, () => store.add(trip));
   }
 };
 

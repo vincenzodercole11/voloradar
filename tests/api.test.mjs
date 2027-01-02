@@ -7,7 +7,8 @@ import { createSync } from '../public/js/core/sync.js';
 import { createQuotes, watchJobs } from '../public/js/core/quotes.js';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { comparePrice, dropMessage } from '../supabase/functions/price-watch/drops.js';
+import { citiesOf, countryNamed, customCity, findCountries } from '../public/js/countries.js';
+import { comparePrice, dropMessage, matches } from '../supabase/functions/price-watch/drops.js';
 import { html } from '../public/js/ui/html.js';
 
 const ROM = { iata: 'ROM', city: 'Roma' };
@@ -62,7 +63,7 @@ const tests = {
     assert.equal(T.costs(t).flight, 260);
   },
   'solo diretti'() {
-    const t = T.applyResults({ ...trip(), directOnly: true }, 'flight', [flight('A', 100, 1), flight('B', 200)], 1);
+    const t = T.applyResults({ ...trip(), filters: undefined, directOnly: true }, 'flight', [flight('A', 100, 1), flight('B', 200)], 1);
     assert.equal(t.flight.item.flightNumber, 'B');
   },
   'date flessibili: finestra ferma, niente passato, durata invariata'() {
@@ -127,7 +128,7 @@ const tests = {
     let r = check(297, null, 200);
     assert.equal(r.drop, null, 'sotto 2% non disturba');
     r = check(294, r.ref, 300);
-    assert.deepEqual(r.drop, { kind: 'flight', price: 294, by: 6 }, 'i piccoli cali si sommano');
+    assert.deepEqual(r.drop, { kind: 'flight', city: 'Lisbona', price: 294, by: 6 }, 'i piccoli cali si sommano');
     assert.equal(check(294, r.ref, 400).drop, null, 'stesso prezzo: un solo avviso');
     const up = check(350, r.ref, 400);
     assert.equal(up.drop, null);
@@ -135,13 +136,83 @@ const tests = {
     assert.equal(check(250, r.ref, 600, { ...job, price: 250, at: 500 }).drop, null, 'prezzo già visto nell’app');
     assert.equal(check(200, r.ref, 600, { ...job, sig: 'altre date', price: null }).drop, null, 'altre date: si riparte da zero');
     assert.equal(comparePrice('flight', job, [], r.ref).ref, r.ref);
-    const direct = watchJobs({ ...t, directOnly: true }).flight;
+    const direct = watchJobs({ ...t, filters: { ...T.NO_FILTERS, stops: 0 } }).flight;
     assert.equal(comparePrice('flight', direct, [flight('B', 100, 1), flight('A', 299)], null).drop, null, 'conta solo il volo seguito');
     const pin = watchJobs(T.pinItem(t, 'flight', flight('Z', 400))).flight;
     assert.equal(comparePrice('flight', pin, [flight('A', 100), flight('Z', 380)], null).drop.price, 380);
   },
+  'filtri voli: grafico, elenco e server danno lo stesso risultato'() {
+    let seed = 7;
+    const rnd = (n) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+    const l = () => ({ departureTime: '10:00', arrivalTime: '12:00', stops: rnd(4), durationMinutes: rnd(9) ? 120 + rnd(1800) : 0, overnight: Boolean(rnd(2)) });
+    const offers = Array.from({ length: 400 }, (_, i) => ({ flightNumber: `X${i}`, price: 100 + rnd(900), outbound: l(), inbound: l() })).sort((a, b) => a.price - b.price);
+    const scanned = T.withScanRow(trip(), dep, offers, 1);
+    assert.ok(T.scanRows(scanned)[dep].offers.length < 150);
+    for (const stops of [null, 0, 1, 2]) for (const hours of [null, 4, 12, 20]) for (const nightOut of [null, true, false]) for (const nightBack of [null, true]) {
+      const filters = { stops, hours, nightOut, nightBack };
+      const t = { ...scanned, filters };
+      const list = T.eligible(t, 'flight', offers);
+      assert.deepEqual(list, offers.filter((o) => matches(filters, o)));
+      assert.equal(T.rowPrice(t, T.scanRows(t)[dep]), list[0]?.price ?? null);
+    }
+  },
+  'Paesi e città'() {
+    assert.deepEqual(findCountries('giap'), [{ iso: 'JP', name: 'Giappone' }]);
+    assert.deepEqual(findCountries('zz'), []);
+    assert.equal(findCountries('').length, 8);
+    assert.equal(countryNamed('Corea del Sud').iso, 'KR');
+    const jp = citiesOf('JP');
+    assert.deepEqual(jp.slice(0, 3).map((c) => [c.city, c.query, c.gate.iata]), [['Tokyo', 'Tokyo, Japan', 'TYO'], ['Kyoto', 'Kyoto, Japan', 'OSA'], ['Osaka', 'Osaka, Japan', 'OSA']]);
+    assert.equal(customCity('JP', 'Takayama').query, 'Takayama, Japan');
+    for (const iso of ['IT', 'ES', 'PT', 'FR', 'GB', 'US', 'TH', 'ID', 'KE', 'KH', 'MA']) assert.ok(citiesOf(iso).slice(0, 4).every((c) => c.gate), iso);
+  },
+  'viaggio a tappe: notti, voli, hotel e costi'() {
+    const [tokyo, kyoto, osaka] = citiesOf('JP');
+    const route = (stops, returnFirst = false) => ({ returnFirst, stops });
+    const base = trip({ destination: { iata: 'TYO', city: 'Tokyo' }, ret: addDaysIso(dep, 8) });
+    assert.deepEqual(T.fitNights([tokyo, kyoto, osaka], 8).map((s) => s.nights).sort(), [2, 3, 3]);
+    assert.deepEqual(T.fitNights([tokyo, kyoto, osaka], 1).map((s) => s.nights), [1, 1, 1]);
+    let t = T.setRoute(base, route([{ ...tokyo, nights: 3 }, { ...kyoto, nights: 3 }, { ...osaka, nights: 2 }]));
+    assert.equal(T.tripName(t), 'Giappone');
+    assert.equal(t.ret, base.ret);
+    assert.deepEqual([t.destination.iata, T.returnFrom(t).iata], ['TYO', 'OSA']);
+    const jobs = watchJobs(t);
+    assert.equal(jobs.flight.params.returnOrigin, 'OSA');
+    assert.deepEqual([jobs.hotel, jobs.hotel1, jobs.hotel2].map((j) => [j.params.cityName, j.params.checkIn, j.params.checkOut]), [
+      ['Tokyo, Japan', dep, addDaysIso(dep, 3)], ['Kyoto, Japan', addDaysIso(dep, 3), addDaysIso(dep, 6)], ['Osaka, Japan', addDaysIso(dep, 6), addDaysIso(dep, 8)]]);
+    // Ogni albergo ha il suo prezzo; il totale è completo solo con tutti
+    T.kindsOf(t).forEach((k, i) => {
+      assert.equal(T.costs(t).complete, false);
+      t = T.applyResults(t, k, [k === 'flight' ? flight('A', 1000) : { id: k, price: 100 * i }], 1);
+    });
+    assert.deepEqual([T.costs(t).total, T.costs(t).complete], [1600, true]);
+    // Spostamento tra tappe: entra nel totale finché le due città restano vicine
+    t = T.setLeg(t, 1, { mode: 'train', price: 240 });
+    assert.deepEqual([T.costs(t).total, T.legTo(t, 1).mode, T.legTo(t, 2)], [1840, 'train', null]);
+    // Una prenotazione segue la sua città anche se cambia l'ordine
+    t = T.bookItem(t, 'hotel1', 250);
+    const swapped = T.setRoute(t, route([{ ...T.stopsOf(t)[1], nights: 3 }, { ...T.stopsOf(t)[0], nights: 5 }]));
+    assert.equal(swapped.hotel.item.price, 250);
+    assert.equal(swapped.hotel2, null);
+    assert.equal(T.legTo(swapped, 1), null);
+    assert.equal(T.currentQuote(swapped, 'flight'), null, 'voli da ricercare');
+    assert.deepEqual([swapped.destination.iata, T.returnFrom(swapped).iata], ['OSA', 'TYO']);
+    // Andata e ritorno sullo stesso aeroporto; calendario accorciato
+    assert.equal(watchJobs(T.setRoute(t, route(t.route.stops, true))).flight.params.returnOrigin, undefined);
+    const shorter = T.setDates(t, { dep, ret: addDaysIso(dep, 5) });
+    assert.equal(T.stopsOf(shorter).reduce((n, s) => n + s.nights, 0), 5);
+    assert.equal(T.stay(shorter, 'hotel2').checkOut, shorter.ret);
+    // Cloud, più Paesi, e ritorno a una sola meta
+    const copy = T.fromRow(JSON.parse(JSON.stringify(T.toRow(t, 'u', jobs))), placeFrom);
+    assert.deepEqual(copy.route, t.route);
+    const two = T.setRoute(t, route([{ ...tokyo, nights: 3 }, { ...citiesOf('KR')[0], nights: 3 }]));
+    assert.equal(T.tripName(two), 'Giappone e Corea del Sud');
+    const one = T.setDestination(t, LIS);
+    assert.deepEqual([T.kindsOf(one), one.hotel, T.tripName(one)], [['flight', 'hotel'], null, 'Lisbona']);
+    assert.match(dropMessage('x', 'Giappone', [{ kind: 'hotel', city: 'Tokyo', price: 90, by: 10 }, { kind: 'hotel1', city: 'Kyoto', price: 80, by: 10 }]).body, /Hotel Tokyo .*Hotel Kyoto/);
+  },
   'avvisi: testo e apertura del viaggio'() {
-    const one = dropMessage('x1', 'Lisbona', [{ kind: 'flight', price: 1228, by: 45 }]);
+    const one = dropMessage('x1', 'Lisbona', [{ kind: 'flight', city: 'Lisbona', price: 1228, by: 45 }]);
     assert.equal(one.title, 'Il volo per Lisbona è sceso a €\u00a01.228');
     assert.match(one.body, /45 in meno/);
     const two = dropMessage('x1', 'Lisbona', [{ kind: 'flight', price: 228, by: 45 }, { kind: 'hotel', price: 400, by: 20 }]);

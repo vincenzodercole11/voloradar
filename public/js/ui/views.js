@@ -2,7 +2,8 @@
 import { html } from './html.js';
 import { ago, dateRange, dayMonth, duration, euro, groupText, plural, weekday } from './format.js';
 import {
-  candidateDates, costs, currentQuote, headcount, itemTotal, nights, rowPrice, scanRows, todayIso, trend
+  candidateDates, costs, currentQuote, filtersOf, hasFilters, headcount, hotelKinds, itemTotal, kindsOf, nights, returnFrom, isOpenJaw,
+  legTo, rowPrice, scanRows, stay, stopsOf, todayIso, trend, tripName
 } from '../core/trip.js';
 import { addDaysIso, getItalianRedDayInfo } from '../italianCalendar.js';
 
@@ -54,7 +55,7 @@ function tripRow(trip) {
   const t = tripTrend(trip);
   return html`<li>
     <a class="trip-row" href="#/t/${trip.id}" data-key="trip-${trip.id}">
-      <span class="trip-name">${trip.destination.city}</span>
+      <span class="trip-name">${tripName(trip)}</span>
       <span class="trip-cost">${c.total ? euro(c.total) : '—'}</span>
       <span class="muted">${dateRange(trip.dep, trip.ret)} · ${trip.group.name}</span>
       <span class="muted trip-delta">${t ? trendText(t.delta) : c.total && !c.complete ? 'parziale' : trip.watch ? 'seguito' : ''}</span>
@@ -63,7 +64,7 @@ function tripRow(trip) {
 }
 
 function tripTrend(trip) {
-  const list = ['flight', 'hotel'].map((k) => currentQuote(trip, k)).filter((q) => q && !q.booked).map(trend).filter(Boolean);
+  const list = kindsOf(trip).map((k) => currentQuote(trip, k)).filter((q) => q && !q.booked).map(trend).filter(Boolean);
   if (!list.length) return null;
   return { delta: list.reduce((s, t) => s + t.delta, 0), since: Math.min(...list.map((t) => t.since)) };
 }
@@ -79,19 +80,20 @@ export function tripView({ trip, user, quotes, push }) {
   const past = trip.dep < todayIso();
   const t = tripTrend(trip);
   const busy = quotes.busy(trip);
-  const checked = ['flight', 'hotel'].map((k) => currentQuote(trip, k)).filter((q) => q && !q.booked).map((q) => q.checkedAt);
-  const allBooked = trip.flight?.booked && trip.hotel?.booked;
+  const checked = kindsOf(trip).map((k) => currentQuote(trip, k)).filter((q) => q && !q.booked).map((q) => q.checkedAt);
+  const allBooked = kindsOf(trip).every((k) => trip[k]?.booked);
 
   return html`${topbar({ user, back: true })}
     <main class="trip">
       <section class="hero">
-        <h1><button type="button" class="token" data-do="edit-destination" data-key="dest">${trip.destination.city}</button></h1>
+        <h1><button type="button" class="token" data-do="edit-destination" data-key="dest">${tripName(trip)}</button></h1>
         <p class="sentence">
           da <button type="button" class="token" data-do="edit-origin" data-key="origin">${trip.origin.city}</button>,
           <button type="button" class="token" data-do="edit-dates" data-key="dates">${dateRange(trip.dep, trip.ret)}</button>
           con <button type="button" class="token" data-do="edit-group" data-key="group">${trip.group.name}</button>
         </p>
         <p class="muted">${plural(n, 'notte', 'notti')} · ${groupText(trip.group)}</p>
+        ${past ? '' : html`<button type="button" class="link" data-do="edit-stops" data-key="stops">${trip.route ? 'Modifica itinerario' : 'Aggiungi altre città'}</button>`}
 
         <div class="total">
           <output class="total-value">${c.total ? euro(c.total) : busy ? '…' : '—'}</output>
@@ -110,11 +112,11 @@ export function tripView({ trip, user, quotes, push }) {
 
       <div class="detail">
         ${datesStrip(trip, quotes)}
-        <section>
+        ${trip.route ? itinerary(trip, quotes, past) : html`<section>
           <h2 class="label">Prenotazioni</h2>
           ${quoteRow(trip, 'flight', quotes, past)}
           ${quoteRow(trip, 'hotel', quotes, past)}
-        </section>
+        </section>`}
         ${program(trip)}
         <button type="button" class="link danger" data-do="delete-trip" data-key="delete">Elimina viaggio</button>
       </div>
@@ -162,6 +164,7 @@ function datesStrip(trip, quotes) {
 
   return html`<section>
     <h2 class="label">Volo per giorno di partenza</h2>
+    ${hasFilters(trip) ? html`<p class="muted">${filterText(trip)}</p>` : ''}
     <div class="dates" style="--n:${dates.length}">
       ${dates.map((d) => {
         const p = rowPrice(trip, rows[d]);
@@ -182,14 +185,28 @@ function datesStrip(trip, quotes) {
   </section>`;
 }
 
+// Es. "max 1 scalo, fino a 16 ore, andata di notte"
+export function filterText(trip) {
+  const f = filtersOf(trip);
+  const night = (v, leg) => v !== null && `${leg} ${v ? 'di notte' : 'di giorno'}`;
+  return [
+    f.stops === 0 ? 'solo diretti' : f.stops !== null && `max ${plural(f.stops, 'scalo', 'scali')}`,
+    f.hours !== null && `fino a ${f.hours} ore`,
+    night(f.nightOut, 'andata'),
+    night(f.nightBack, 'ritorno')
+  ].filter(Boolean).join(', ');
+}
+
 export const stopsText = (leg) =>
   leg.stops ? `${plural(leg.stops, 'scalo', 'scali')}${leg.layovers?.length ? ` (${leg.layovers.join(', ')})` : ''}` : 'diretto';
 export const legText = (leg) =>
-  [`${leg.departureTime}–${leg.arrivalTime}${leg.nextDay ? ' +1' : ''}`, leg.durationMinutes && duration(leg.durationMinutes), stopsText(leg)]
+  [`${leg.departureTime}–${leg.arrivalTime}${leg.nextDay ? ' +1' : ''}`, leg.durationMinutes && duration(leg.durationMinutes), stopsText(leg), leg.overnight && 'di notte']
     .filter(Boolean).join(' · ');
 
 function quoteRow(trip, kind, quotes, past) {
-  const name = kind === 'flight' ? 'Volo' : 'Hotel';
+  const isFlight = kind === 'flight';
+  const where = !isFlight && trip.route ? stay(trip, kind) : null;
+  const name = isFlight ? 'Volo' : where ? `Hotel a ${where.stop.city}` : 'Hotel';
   const q = currentQuote(trip, kind);
   const item = q?.item;
   const state = quotes.status(trip, kind);
@@ -198,21 +215,51 @@ function quoteRow(trip, kind, quotes, past) {
   let price = '';
   if (item) {
     title = (kind === 'flight' ? item.airlineName : item.name) || name;
-    sub = item.manual ? name : kind === 'flight' ? legText(item.outbound) : [item.area, item.breakfastIncluded && 'colazione inclusa'].filter(Boolean).join(' · ');
+    sub = item.manual ? name : kind === 'flight' ? legText(item.outbound) : [where ? 'Hotel' : item.area, item.breakfastIncluded && 'colazione inclusa'].filter(Boolean).join(' · ');
     price = euro(item.price);
   } else if (state === 'loading') sub = 'Cerco le offerte';
   else if (state === 'error') sub = 'Ricerca non riuscita: tocca per riprovare o inserire il prezzo';
-  else if (q) sub = trip.directOnly && kind === 'flight' ? 'Nessun volo diretto per queste date' : 'Nessuna offerta per queste date';
+  else if (q) sub = isFlight && hasFilters(trip) ? 'Nessun volo con questi filtri' : 'Nessuna offerta per queste date';
   else if (past) sub = 'Nessun prezzo registrato';
 
   const tag = q?.booked ? 'Prenotato' : q?.missing ? 'Non più in offerta' : q?.mode === 'auto' && item ? 'Il più economico' : q?.mode === 'pin' ? 'Scelto da te' : '';
   const tr = !q?.booked && trend(q);
+  if (isFlight && isOpenJaw(trip) && !item?.manual) sub = [sub, `ritorno da ${returnFrom(trip).city}`].filter(Boolean).join(' · ');
   return html`
-    <button type="button" class="row" data-do="open-${kind}" data-key="open-${kind}">
+    <button type="button" class="row" data-do="open-${isFlight ? 'flight' : 'hotel'}" data-arg="${kind}" data-key="open-${kind}">
       <span class="row-title">${title}</span><span class="row-price">${price}</span>
       <span class="muted row-sub ${state === 'loading' && !item ? 'loading' : ''}">${sub}</span>
       <span class="row-tag ${q?.missing ? 'up' : 'muted'}">${tr && tr.delta ? trendText(tr.delta) : tag}</span>
     </button>`;
+}
+
+const MODE_TEXT = { train: 'Treno', bus: 'Bus', car: 'Auto', flight: 'Volo' };
+// Volo, poi per ogni tappa: come ci si arriva e dove si dorme
+function itinerary(trip, quotes, past) {
+  const stops = stopsOf(trip);
+  return html`<section class="itinerary">
+    <h2 class="label">Itinerario</h2>
+    ${quoteRow(trip, 'flight', quotes, past)}
+    ${hotelKinds(trip).map((kind, i) => {
+      const { stop, checkIn, checkOut } = stay(trip, kind);
+      const leg = legTo(trip, i);
+      return html`
+        ${i ? html`<button type="button" class="row leg" data-do="open-leg" data-arg="${i}" data-key="leg-${i}">
+          <span class="row-title">${leg ? MODE_TEXT[leg.mode] : 'Scegli il mezzo'}</span><span class="row-price">${leg?.price ? euro(leg.price) : ''}</span>
+          <span class="muted row-sub">${stops[i - 1].city} → ${stop.city}, ${dayMonth(checkIn)}${leg?.flight ? ` · ${legText(leg.flight.outbound)}` : ''}</span>
+          <span class="row-tag muted">${leg && !leg.price ? 'costo da inserire' : ''}</span></button>` : ''}
+        <h3 class="stop"><span>${stop.city}</span><span class="muted">${dateRange(checkIn, checkOut)} · ${plural(stop.nights, 'notte', 'notti')}</span></h3>
+        ${quoteRow(trip, kind, quotes, past)}`;
+    })}
+    <p class="muted stop-end">${dayMonth(trip.ret)}: volo di ritorno da ${returnFrom(trip).city}, già nel prezzo del volo</p>
+  </section>`;
+}
+
+function cityOn(trip, day) {
+  if (!trip.route) return '';
+  let left = day;
+  const stop = stopsOf(trip).find((s) => (left -= s.nights) < 0) || stopsOf(trip).at(-1);
+  return ` · ${stop.city}`;
 }
 
 function program(trip) {
@@ -226,7 +273,7 @@ function program(trip) {
     </div>
     ${trip.items.length ? '' : html`<p class="muted">Tour, cene, trasferimenti: aggiungili per avere il costo completo.</p>`}
     ${days.map((d) => html`
-      <h3 class="day">${d === null ? 'Senza data' : `${weekday(addDaysIso(trip.dep, d))} ${dayMonth(addDaysIso(trip.dep, d))}`}</h3>
+      <h3 class="day">${d === null ? 'Senza data' : `${weekday(addDaysIso(trip.dep, d))} ${dayMonth(addDaysIso(trip.dep, d))}${cityOn(trip, d)}`}</h3>
       ${byDay.get(d).map((i) => html`
         <button type="button" class="row" data-do="edit-item" data-arg="${i.id}" data-key="item-${i.id}">
           <span class="row-title">${i.title}</span><span class="row-price">${i.price ? euro(itemTotal(trip, i)) : 'gratis'}</span>

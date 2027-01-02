@@ -1,11 +1,13 @@
 import { html } from './html.js';
 import { openSheet } from './sheet.js';
-import { ICONS, legText } from './views.js';
+import { ICONS, filterText, legText } from './views.js';
 import { MONTHS, dateRange, dayMonth, euro, groupText, plural, weekday } from './format.js';
 import { addDaysIso, getItalianHolidaysMap, getItalianRedDayInfo } from '../italianCalendar.js';
-import { findAirports } from '../airports.js';
+import { findAirports, stripAccents } from '../airports.js';
+import { findCountries } from '../countries.js';
 import {
-  currentQuote, daysBetween, eligible, itemKey, newId, nights, normalizeGroup, roomsFor, todayIso, trend
+  NO_FILTERS, currentQuote, daysBetween, eligible, filtersOf, fitNights, hasFilters, isOpenJaw, itemKey, legTo, newId, nights, normalizeGroup,
+  returnFrom, roomsFor, stay, stopsOf, todayIso, trend
 } from '../core/trip.js';
 
 const head = (title) => html`
@@ -35,32 +37,40 @@ export function parseAmount(text) {
 }
 
 // ---------- Luogo ----------
-export function placeSheet({ title, exclude, origin, onOrigin, onPick }) {
+export function placeSheet({ title, exclude, origin, onOrigin, onPick, onCountry }) {
+  const hint = !onCountry ? 'Città o aeroporto' : onPick ? 'Paese, città o aeroporto' : 'Paese';
   let matches = [];
   let active = -1;
   const sheet = openSheet({
     view: () => html`${head(title)}
       <div class="sheet-body">
         ${origin ? html`<p class="muted">Partenza da <button type="button" class="token" id="changeOrigin">${origin.city}</button></p>` : ''}
-        <input class="input" id="placeInput" type="search" placeholder="Città o aeroporto" aria-label="${title}" role="combobox" aria-expanded="true" aria-controls="placeList" autocomplete="off" autocorrect="off" spellcheck="false" autofocus />
+        <input class="input" id="placeInput" type="search" placeholder="${hint}" aria-label="${title}" role="combobox" aria-expanded="true" aria-controls="placeList" autocomplete="off" autocorrect="off" spellcheck="false" autofocus />
         <ul class="options" id="placeList" role="listbox" aria-label="Risultati"></ul>
       </div>`,
     bind(el) {
       const input = el.querySelector('#placeInput');
       const list = el.querySelector('#placeList');
       const render = () => {
-        matches = findAirports(input.value).filter((a) => a.iata !== exclude).slice(0, 8);
+        const countries = onCountry ? findCountries(input.value) : [];
+        matches = [...countries, ...(onPick ? findAirports(input.value).filter((a) => a.iata !== exclude) : [])].slice(0, 8);
         if (active >= matches.length) active = -1;
         list.innerHTML = matches.length
           ? html`${matches.map((a, i) => html`
               <li class="option ${i === active ? 'is-active' : ''}" id="place-${i}" role="option" aria-selected="${i === active ? 'true' : 'false'}" data-i="${i}">
-                <span class="row-title">${a.city}</span><span class="muted">${a.iata}</span>
-                <span class="muted row-sub">${a.isCity ? 'Tutti gli aeroporti' : a.name} · ${a.country}</span>
+                ${a.iso && a.name && !a.iata ? html`<span class="row-title">${a.name}</span><span class="muted">Paese</span>
+                <span class="muted row-sub">Scegli le città dalla lista</span>` : html`<span class="row-title">${a.city}</span><span class="muted">${a.iata}</span>
+                <span class="muted row-sub">${a.isCity ? 'Tutti gli aeroporti' : a.name} · ${a.country}</span>`}
               </li>`)}`
           : html`<li class="muted">Nessun luogo con questo nome. Prova con la città più vicina.</li>`;
         input.setAttribute('aria-activedescendant', active >= 0 ? `place-${active}` : '');
       };
-      const pick = (i) => matches[i] && onPick({ iata: matches[i].iata, city: matches[i].city }, sheet);
+      const pick = (i) => {
+        const m = matches[i];
+        if (!m) return;
+        if (m.iata) onPick({ iata: m.iata, city: m.city }, sheet);
+        else onCountry(m, sheet);
+      };
       input.addEventListener('input', () => { active = input.value.trim() ? 0 : -1; render(); });
       input.addEventListener('keydown', (e) => {
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -83,8 +93,182 @@ export function placeSheet({ title, exclude, origin, onOrigin, onPick }) {
   return sheet;
 }
 
+// ---------- Tappe ----------
+const MAX_STOPS = 8;
+
+// Scelta delle città, nell'ordine di visita
+export function citiesSheet({ countries, active, citiesOf, custom, selected = [], onPick, onAddCountry }) {
+  const same = (a, b) => a.query === b.query;
+  let picked = [...selected];
+  let shown = [];
+  let iso = active || countries[0].iso;
+  const sheet = openSheet({
+    view: () => html`${head('Quali città?')}
+      <div class="sheet-body">
+        <div class="countries">
+          ${countries.map((c) => html`<button type="button" class="chip" data-iso2="${c.iso}" data-key="c-${c.iso}" aria-pressed="${c.iso === iso ? 'true' : 'false'}">${c.name}</button>`)}
+          <button type="button" class="link" id="addCountry">Aggiungi un Paese</button>
+        </div>
+        <p class="muted">Tocca le città nell’ordine in cui le visitate.</p>
+        <input class="input" id="cityInput" type="search" placeholder="Cerca o scrivi una città" aria-label="Cerca una città" autocomplete="off" autocorrect="off" spellcheck="false" />
+        <ul class="options" id="cityList"></ul>
+      </div>
+      <div class="sheet-foot"><button type="button" class="btn btn-main" id="citiesOk"></button></div>`,
+    bind(el) {
+      const input = el.querySelector('#cityInput');
+      const list = el.querySelector('#cityList');
+      const ok = el.querySelector('#citiesOk');
+      const render = () => {
+        const text = input.value.trim();
+        const q = stripAccents(text);
+        const pool = q ? countries.flatMap((c) => citiesOf(c.iso)) : citiesOf(iso);
+        const rest = pool.filter((c) => !picked.some((p) => same(p, c)));
+        shown = (q ? [...picked, ...rest].filter((c) => stripAccents(`${c.city} ${c.query}`).includes(q)) : [...picked, ...rest]).slice(0, 24);
+        if (q.length > 1 && !shown.some((c) => stripAccents(c.city) === q)) shown.push(custom(iso, text));
+        list.innerHTML = html`${shown.map((c, i) => {
+          const n = picked.findIndex((p) => same(p, c)) + 1;
+          return html`<li><button type="button" class="option ${n ? 'is-active' : ''}" data-city="${i}" aria-pressed="${n ? 'true' : 'false'}" ${!n && picked.length >= MAX_STOPS ? html`disabled` : ''}>
+            <span class="row-title">${c.city}</span><span class="badge" aria-hidden="true">${n || ''}</span>
+            <span class="muted row-sub">${[countries.length > 1 && c.country, c.gate && c.gate.city !== c.city && `aeroporto di ${c.gate.city}`].filter(Boolean).join(' · ')}</span>
+          </button></li>`;
+        })}`;
+        ok.disabled = !picked.length;
+        ok.textContent = picked.length ? `Continua con ${plural(picked.length, 'città', 'città')}` : 'Scegli almeno una città';
+      };
+      const toggle = (c) => {
+        if (!c) return;
+        if (picked.some((p) => same(p, c))) picked = picked.filter((p) => !same(p, c));
+        else if (picked.length < MAX_STOPS) picked.push(c);
+        input.value = '';
+        render();
+      };
+      input.addEventListener('input', render);
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (input.value.trim()) toggle(shown[0]); } });
+      list.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-city]');
+        if (b) toggle(shown[Number(b.dataset.city)]);
+      });
+      on(el, '[data-iso2]', 'click', (b) => { iso = b.dataset.iso2; sheet.draw(); });
+      el.querySelector('#addCountry').addEventListener('click', () => onAddCountry(picked));
+      ok.addEventListener('click', () => onPick(picked, sheet));
+      render();
+    }
+  });
+  return sheet;
+}
+
+// Notti, ordine e città del volo di ritorno
+export function routeSheet({ dep, stops: initial, returnFirst = false, onSave, onCities, onPlace }) {
+  let stops = initial.map((s) => ({ ...s }));
+  const sheet = openSheet({
+    view() {
+      const withGate = stops.filter((s) => s.gate);
+      const first = withGate[0]?.gate;
+      const last = withGate.at(-1)?.gate;
+      let day = 0;
+      const total = stops.reduce((n, s) => n + s.nights, 0);
+      return html`${head('Itinerario')}
+        <div class="sheet-body">
+          <ol class="stops">${stops.map((s, i) => {
+            const from = addDaysIso(dep, day);
+            day += s.nights;
+            return html`<li>
+              ${stepper(`n${i}`, s.city, `${plural(s.nights, 'notte', 'notti')}, ${dateRange(from, addDaysIso(dep, day))}`, s.nights, 1, 30)}
+              ${stops.length > 1 ? html`<p class="stop-actions">
+                ${i ? html`<button type="button" class="link" data-up="${i}" data-key="up-${i}" aria-label="Sposta prima ${s.city}">Sposta prima</button>` : ''}
+                <button type="button" class="link" data-drop="${i}" data-key="drop-${i}" aria-label="Togli ${s.city}">Togli</button></p>` : ''}</li>`;
+          })}</ol>
+          <button type="button" class="btn" id="addCity">Aggiungi o cambia città</button>
+          ${first && last.iata !== first.iata ? html`<p class="field-label">Volo di ritorno da</p>
+            ${segmented('back', 'Volo di ritorno da', [['last', last.city], ['first', first.city]], returnFirst ? 'first' : 'last')}` : ''}
+          <button type="button" class="link" id="otherPlace">Scegli un’altra meta</button>
+        </div>
+        <div class="sheet-foot"><button type="button" class="btn btn-main" id="routeOk">Salva · ${dateRange(dep, addDaysIso(dep, total))}</button></div>`;
+    },
+    bind(el) {
+      on(el, '[data-step]', 'click', (b) => { stops[Number(b.dataset.step.slice(1))].nights += Number(b.dataset.by); sheet.draw(); });
+      on(el, '[data-up]', 'click', (b) => { const i = Number(b.dataset.up); stops.splice(i - 1, 0, ...stops.splice(i, 1)); sheet.draw(); });
+      on(el, '[data-drop]', 'click', (b) => { stops.splice(Number(b.dataset.drop), 1); sheet.draw(); });
+      on(el, '[data-seg="back"]', 'click', (b) => { returnFirst = b.dataset.val === 'first'; sheet.draw(); });
+      on(el, '#addCity', 'click', () => onCities({ stops, returnFirst }));
+      on(el, '#otherPlace', 'click', () => onPlace());
+      on(el, '#routeOk', 'click', () => onSave({ stops, returnFirst }, sheet));
+    }
+  });
+  return sheet;
+}
+// Come si va da una tappa alla successiva
+export const MODES = { train: 'Treno', bus: 'Bus', car: 'Auto', flight: 'Volo' };
+export function legSheet({ getTrip, index, quotes, onSave }) {
+  const stops = stopsOf(getTrip());
+  const [from, to] = [stops[index - 1], stops[index]];
+  const canFly = from.gate && to.gate && from.gate.iata !== to.gate.iata;
+  const saved = legTo(getTrip(), index);
+  let mode = saved?.mode || (canFly && from.country !== to.country ? 'flight' : 'train');
+  let flights = null;
+  let failed = false;
+  async function load() {
+    flights = null;
+    failed = false;
+    flights = await quotes.legFlights(getTrip(), index);
+    failed = !flights;
+    if (mode === 'flight') sheet.draw();
+  }
+  const flightList = () => {
+    if (failed) return html`<p>La ricerca non è riuscita.</p><button type="button" class="btn" id="retry">Riprova</button>`;
+    if (!flights) return html`<p class="muted loading" role="status">Cerco i voli, può volerci fino a un minuto</p>`;
+    if (!flights.length) return html`<p class="muted">Nessun volo per questa data.</p>`;
+    return html`<ul class="options">${flights.map((f) => html`<li><button type="button" class="option" data-opt="${itemKey('flight', f)}">
+      <span class="row-title">${f.airlineName}</span><span class="row-price">${euro(f.price)}</span>
+      <span class="muted row-sub">${legText(f.outbound)}</span></button></li>`)}</ul>`;
+  };
+  const maps = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(from.query)}&destination=${encodeURIComponent(to.query)}`;
+  const sheet = openSheet({
+    view: () => html`${head(`${from.city} → ${to.city}`)}
+      <div class="sheet-body">
+        ${segmented('mode', 'Mezzo', Object.entries(MODES).filter(([m]) => m !== 'flight' || canFly), mode)}
+        ${mode === 'flight' ? flightList() : html`
+          <a class="btn" href="${maps}&travelmode=${mode === 'car' ? 'driving' : 'transit'}" target="_blank" rel="noopener noreferrer">Percorso e orari su Google Maps${ICONS.out}</a>
+          <form id="legForm" novalidate>
+            <label class="field-label" for="legPrice">Costo per tutto il gruppo, in euro</label>
+            <input class="input" id="legPrice" inputmode="decimal" autocomplete="off" placeholder="Se lo sai già" value="${saved?.mode === mode && saved.price ? saved.price : ''}" />
+            <button type="submit" class="btn btn-main">Salva</button>
+          </form>`}
+        ${saved ? html`<button type="button" class="link danger" id="legClear">Togli lo spostamento</button>` : ''}
+      </div>`,
+    bind(el) {
+      on(el, '[data-seg="mode"]', 'click', (b) => {
+        mode = b.dataset.val;
+        if (mode === 'flight' && !flights) load();
+        sheet.draw();
+      });
+      on(el, '#retry', 'click', () => { load(); sheet.draw(); });
+      on(el, '[data-opt]', 'click', (b) => {
+        const flight = flights.find((f) => itemKey('flight', f) === b.dataset.opt);
+        onSave({ mode, price: flight.price, flight });
+        sheet.close();
+      });
+      on(el, '#legClear', 'click', () => { onSave(null); sheet.close(); });
+      on(el, '#legForm', 'submit', (f, e) => {
+        e.preventDefault();
+        const input = f.querySelector('input');
+        const price = input.value.trim() ? parseAmount(input.value) : null;
+        if (input.value.trim() && price === null) return fieldError(input, 'Scrivi un importo, per esempio 120');
+        onSave({ mode, price });
+        sheet.close();
+      });
+    }
+  });
+  if (mode === 'flight') load();
+  return sheet;
+}
+
+// Aggiorna l'elenco delle città mantenendo la durata complessiva
+export const mergeStops = (before, cities, total) =>
+  fitNights(cities.map((c) => ({ ...c, nights: before.find((s) => s.query === c.query)?.nights })), total);
+
 // ---------- Date ----------
-export function datesSheet({ dep = '', ret = '', flex = 3, onPick }) {
+export function datesSheet({ dep = '', ret = '', flex = 3, min = 1, onPick }) {
   const today = todayIso();
   let [year, month] = (dep || today).split('-').map(Number);
   const sheet = openSheet({
@@ -114,8 +298,8 @@ export function datesSheet({ dep = '', ret = '', flex = 3, onPick }) {
           ${segmented('flex', 'Flessibilità', [[0, 'No'], [1, '±1 giorno'], [2, '±2'], [3, '±3']], flex)}
         </div>
         <div class="sheet-foot">
-          <button type="button" class="btn btn-main" id="datesOk" data-key="ok" ${dep && ret ? '' : html`disabled`}>
-            ${!dep ? 'Scegli la partenza' : !ret ? 'Scegli il ritorno' : `${dateRange(dep, ret)} · ${plural(daysBetween(dep, ret), 'notte', 'notti')}`}</button>
+          <button type="button" class="btn btn-main" id="datesOk" data-key="ok" ${dep && ret && daysBetween(dep, ret) >= min ? '' : html`disabled`}>
+            ${!dep ? 'Scegli la partenza' : !ret ? 'Scegli il ritorno' : daysBetween(dep, ret) < min ? `Servono almeno ${min} notti` : `${dateRange(dep, ret)} · ${plural(daysBetween(dep, ret), 'notte', 'notti')}`}</button>
         </div>`;
     },
     bind(el) {
@@ -212,10 +396,30 @@ export function groupSheet({ store, selected, onPick }) {
 }
 
 // ---------- Volo e hotel ----------
-const googleLink = (trip, kind) =>
-  kind === 'flight'
-    ? `https://www.google.com/travel/flights?q=${encodeURIComponent(`Flights to ${trip.destination.iata} from ${trip.origin.iata} on ${trip.dep} through ${trip.ret}`)}&curr=EUR&hl=it`
-    : `https://www.google.com/travel/search?q=${encodeURIComponent(`hotel ${trip.destination.city}`)}&hl=it`;
+function googleLink(trip, kind) {
+  if (kind !== 'flight') return `https://www.google.com/travel/search?q=${encodeURIComponent(`hotel ${stay(trip, kind).stop.city}`)}&hl=it`;
+  const q = isOpenJaw(trip)
+    ? `Flights from ${trip.origin.iata} to ${trip.destination.iata} on ${trip.dep} and from ${returnFrom(trip).iata} to ${trip.origin.iata} on ${trip.ret}`
+    : `Flights to ${trip.destination.iata} from ${trip.origin.iata} on ${trip.dep} through ${trip.ret}`;
+  return `https://www.google.com/travel/flights?q=${encodeURIComponent(q)}&curr=EUR&hl=it`;
+}
+
+const HOURS = [2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 30];
+function filtersBox(trip, open) {
+  const f = filtersOf(trip);
+  const night = (name, label, value) => html`<p class="field-label">${label}</p>
+    ${segmented(name, label, [['', 'Indifferente'], ['true', 'Di notte'], ['false', 'Di giorno']], value ?? '')}`;
+  return html`<details class="filters" ${open ? html`open` : ''}>
+    <summary data-key="filters"><span>Filtri</span><span class="muted">${hasFilters(trip) ? filterText(trip) : 'nessuno'}</span></summary>
+    <p class="field-label">Scali per tratta</p>
+    ${segmented('stops', 'Scali per tratta', [['', 'Tutti'], [0, 'Diretto'], [1, 'Max 1'], [2, 'Max 2']], f.stops ?? '')}
+    <label class="field-label" for="hours">Durata massima per tratta</label>
+    <select class="input" id="hours" data-key="hours"><option value="">Qualsiasi</option>
+      ${HOURS.map((h) => html`<option value="${h}" ${f.hours === h ? html`selected` : ''}>${h} ore</option>`)}</select>
+    ${night('nightOut', 'Andata', f.nightOut)}
+    ${night('nightBack', 'Ritorno', f.nightBack)}
+  </details>`;
+}
 
 function historyChart(history, tr) {
   const prices = history.map((p) => p.price);
@@ -236,6 +440,7 @@ export function quoteSheet({ kind, getTrip, quotes, actions }) {
   let sort = 'price';
   let paying = false;
   let loadedFor = '';
+  let filtersOpen = false;
 
   const isFlight = kind === 'flight';
   async function load() {
@@ -260,12 +465,12 @@ export function quoteSheet({ kind, getTrip, quotes, actions }) {
       const q = currentQuote(trip, kind);
       if (paying) return payForm(q);
       const tr = trend(q);
-      return html`${head(isFlight ? 'Volo' : 'Hotel')}
+      return html`${head(isFlight ? 'Volo' : trip.route ? `Hotel a ${stay(trip, kind).stop.city}` : 'Hotel')}
         <div class="sheet-body">
           ${q?.booked ? bookedBox(q) : html`
             ${isFlight
               ? html`${segmented('cabin', 'Classe', [['ECONOMY', 'Economy'], ['PREMIUM_ECONOMY', 'Premium'], ['BUSINESS', 'Business'], ['FIRST', 'First']], trip.cabin)}
-                <label class="field-row"><span>Solo voli diretti</span><input type="checkbox" class="switch" id="direct" data-key="direct" ${trip.directOnly ? html`checked` : ''} /></label>`
+                ${filtersBox(trip, filtersOpen)}`
               : stepper('rooms', 'Camere', '', roomsFor(trip), 1, 6)}
             ${tr ? historyChart(q.history, tr) : ''}
             ${optionList(trip, q)}`}
@@ -279,7 +484,12 @@ export function quoteSheet({ kind, getTrip, quotes, actions }) {
       const trip = getTrip();
       on(el, '[data-seg="cabin"]', 'click', (b) => { actions.update((t) => ({ ...t, cabin: b.dataset.val })); changed(); });
       on(el, '[data-seg="sort"]', 'click', (b) => { sort = b.dataset.val; sheet.draw(); });
-      on(el, '#direct', 'change', (c) => { actions.setDirect(c.checked); sheet.draw(); });
+      const filter = (patch) => { actions.setFilters(patch); sheet.draw(); };
+      on(el, '.filters', 'toggle', (d) => { filtersOpen = d.open; });
+      on(el, '[data-seg="stops"]', 'click', (b) => filter({ stops: b.dataset.val === '' ? null : Number(b.dataset.val) }));
+      on(el, '[data-seg^="night"]', 'click', (b) => filter({ [b.dataset.seg]: b.dataset.val === '' ? null : b.dataset.val === 'true' }));
+      on(el, '#hours', 'change', (s) => filter({ hours: s.value ? Number(s.value) : null }));
+      on(el, '#noFilters', 'click', () => filter(NO_FILTERS));
       on(el, '[data-step="rooms"]', 'click', (b) => { actions.update((t) => ({ ...t, rooms: roomsFor(t) + Number(b.dataset.by) })); changed(); });
       on(el, '[data-opt]', 'click', (b) => {
         const item = options.find((i) => itemKey(kind, i) === b.dataset.opt);
@@ -327,7 +537,9 @@ export function quoteSheet({ kind, getTrip, quotes, actions }) {
     if (!options) return html`<p class="muted loading" role="status">Cerco le offerte, può volerci fino a un minuto</p>`;
     const list = [...eligible(trip, kind, options)].sort((a, b) =>
       sort === 'duration' ? total(a) - total(b) : sort === 'rating' ? (b.rating || 0) - (a.rating || 0) : a.price - b.price);
-    if (!list.length) return html`<p class="muted">${options.length ? 'Nessun volo diretto per queste date.' : 'Nessuna offerta per queste date.'}</p>`;
+    if (!list.length) return options.length
+      ? html`<p class="muted">Nessun volo con questi filtri.</p><button type="button" class="btn" id="noFilters">Togli i filtri</button>`
+      : html`<p class="muted">Nessuna offerta per queste date.</p>`;
     const chosen = q?.item && itemKey(kind, q.item);
     const second = isFlight ? ['duration', 'Durata'] : options.some((o) => o.rating) ? ['rating', 'Voto'] : null;
     return html`
@@ -415,7 +627,7 @@ export function addItemSheet({ getTrip, quotes, actions }) {
       const trip = getTrip();
       return html`${head('Aggiungi')}
         <div class="sheet-body">
-          ${segmented('tab', 'Origine', [['find', `Idee a ${trip.destination.city}`], ['own', 'Scrivi tu']], tab)}
+          ${segmented('tab', 'Origine', [['find', `Idee a ${stopsOf(trip)[0].city}`], ['own', 'Scrivi tu']], tab)}
           ${tab === 'own' ? itemForm(trip, { title: '', price: 0, per: 'person', day: null }, 'Aggiungi')
             : failed ? html`<p>Non riesco a caricare le attività. Puoi aggiungerle a mano da “Scrivi tu”.</p><button type="button" class="btn" id="retry">Riprova</button>`
             : !found ? html`<p class="muted loading" role="status">Cerco attività</p>`

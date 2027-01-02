@@ -286,7 +286,9 @@ const IT_TO_EN_CITY = {
   giacarta: 'Jakarta'
 };
 
-function stripAccents(str) {
+export const isoOf = (iata) => ISO_BY_IATA.get(iata) || null;
+
+export function stripAccents(str) {
   return (str || '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -394,7 +396,8 @@ export function placeFrom(text) {
 }
 
 // Il fornitore di hotel e attività cerca per nome inglese: "Lisbona" -> "Lisbon, Portugal"
-export function searchName({ iata, city }) {
+export function searchName({ iata, city, query }) {
+  if (query) return query;
   const clean = city.split('/')[0].replace(/\s*\([^)]*\)/g, '').trim();
   const name = IT_TO_EN_CITY[stripAccents(clean)] || clean;
   const iso = ISO_BY_IATA.get(iata);
