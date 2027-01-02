@@ -447,6 +447,38 @@ button {
 }
 
 /* Autocomplete */
+.autocomplete-wrap {
+  position: relative;
+}
+
+.autocomplete-wrap input[type="text"] {
+  padding-right: 36px;
+}
+
+.autocomplete-clear-btn {
+  position: absolute;
+  right: 8px;
+  bottom: 10px;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  z-index: 5;
+}
+
+.autocomplete-clear-btn:hover {
+  background: var(--border);
+  color: var(--text);
+}
+
 .suggestions-list {
   position: absolute;
   top: calc(100% + 4px);
@@ -459,9 +491,9 @@ button {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
-  max-height: 280px;
+  max-height: 240px;
   overflow-y: auto;
-  z-index: 50;
+  z-index: 120;
 }
 
 .suggestion-item {

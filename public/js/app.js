@@ -1,4 +1,4 @@
-import { findAirports, extractIata } from './airports.js?v=20270102o';
+import { findAirports, extractIata } from './airports.js?v=20270102p';
 import {
   searchFlightsLocal,
   searchHotelsLocal,
@@ -6,7 +6,7 @@ import {
   searchFlightsWithFallback,
   searchHotelsWithFallback,
   searchActivitiesWithFallback
-} from './travelEngine.js?v=20270102o';
+} from './travelEngine.js?v=20270102p';
 import {
   initSupabase,
   getSupabaseStatus,
@@ -21,8 +21,8 @@ import {
   deleteTripFromCloud,
   fetchTravelerProfile,
   saveTravelerProfile
-} from './supabaseClient.js?v=20270102o';
-import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102o';
+} from './supabaseClient.js?v=20270102p';
+import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102p';
 
 const RECENT_KEY = 'voloradar_recent_searches_v1';
 const TRIP_KEY = 'voloradar_trip_v1';
@@ -426,6 +426,23 @@ function setupTripToggle() {
 }
 
 function setupAutocomplete(inputEl, listEl) {
+  const wrap = inputEl.parentElement;
+  let clearBtn = wrap?.querySelector('.autocomplete-clear-btn');
+  if (wrap && !clearBtn) {
+    clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'autocomplete-clear-btn';
+    clearBtn.setAttribute('aria-label', 'Cancella testo');
+    clearBtn.textContent = '✕';
+    wrap.insertBefore(clearBtn, listEl);
+  }
+
+  function syncClearBtn() {
+    if (clearBtn) {
+      clearBtn.hidden = !inputEl.value.trim();
+    }
+  }
+
   function render(query) {
     const matches = findAirports(query);
     if (!matches.length) {
@@ -447,26 +464,63 @@ function setupAutocomplete(inputEl, listEl) {
     listEl.hidden = false;
   }
 
-  inputEl.addEventListener('focus', () => render(inputEl.dataset.iata ? '' : inputEl.value));
+  if (clearBtn) {
+    const handleClear = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      inputEl.value = '';
+      inputEl.dataset.iata = '';
+      inputEl.dataset.city = '';
+      syncClearBtn();
+      inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+      inputEl.focus();
+      render('');
+    };
+    clearBtn.addEventListener('mousedown', handleClear);
+    clearBtn.addEventListener('click', handleClear);
+  }
+
+  inputEl.addEventListener('focus', () => {
+    syncClearBtn();
+    if (inputEl.dataset.iata || /\([A-Z]{3}\)$/.test(inputEl.value.trim())) {
+      requestAnimationFrame(() => inputEl.select());
+    }
+    render(inputEl.dataset.iata ? '' : inputEl.value);
+    if (window.innerWidth <= 820) {
+      setTimeout(() => {
+        inputEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }, 180);
+    }
+  });
+
   inputEl.addEventListener('input', () => {
     inputEl.dataset.iata = '';
+    syncClearBtn();
     render(inputEl.value);
   });
 
-  listEl.addEventListener('mousedown', (e) => {
+  const selectItem = (e) => {
     const item = e.target.closest('.suggestion-item');
     if (!item) return;
+    e.preventDefault();
     inputEl.value = item.dataset.label;
     inputEl.dataset.iata = item.dataset.iata;
     inputEl.dataset.city = item.dataset.city;
+    syncClearBtn();
     listEl.hidden = true;
-  });
+    inputEl.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+
+  listEl.addEventListener('mousedown', selectItem);
+  listEl.addEventListener('click', selectItem);
 
   document.addEventListener('click', (e) => {
-    if (!inputEl.contains(e.target) && !listEl.contains(e.target)) {
+    if (!inputEl.contains(e.target) && !listEl.contains(e.target) && e.target !== clearBtn) {
       listEl.hidden = true;
     }
   });
+
+  syncClearBtn();
 }
 
 function extractCityName(label, iata) {

@@ -106,17 +106,31 @@ export const AIRPORTS = [
 
 export function findAirports(query) {
   const raw = (query || '').trim();
-  const q = raw.toLowerCase();
+  const normalized = raw.replace(/\s*\([^)]*$/, '').trim();
+  const q = (normalized || raw).toLowerCase();
   if (!q || /^[^()]+\([a-z]{3}\)$/i.test(raw)) {
     return AIRPORTS.slice(0, 10);
   }
-  return AIRPORTS.filter(
+  const matches = AIRPORTS.filter(
     (a) =>
       a.iata.toLowerCase().includes(q) ||
       a.city.toLowerCase().includes(q) ||
       a.name.toLowerCase().includes(q) ||
       a.country.toLowerCase().includes(q)
-  ).slice(0, 10);
+  );
+  matches.sort((a, b) => {
+    const score = (item) => {
+      const iata = item.iata.toLowerCase();
+      const city = item.city.toLowerCase();
+      if (iata === q) return 0;
+      if (city.startsWith(q)) return item.isCity ? 1 : 2;
+      if (iata.startsWith(q)) return 3;
+      if (city.includes(q)) return 4;
+      return 5;
+    };
+    return score(a) - score(b);
+  });
+  return matches.slice(0, 10);
 }
 
 export function extractIata(inputVal, datasetIata) {
