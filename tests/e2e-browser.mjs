@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { dropMessage } from '../supabase/functions/price-watch/drops.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '../public');
@@ -15,7 +16,8 @@ const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
-  '.svg': 'image/svg+xml'
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png'
 };
 
 function findChromeBinary() {
@@ -184,7 +186,7 @@ async function connectCdpPage(debugPort) {
 const MOCK_SCRIPT = `
 (() => {
   const DB = '__mock_db__', SESSION = '__mock_session__';
-  const readDb = () => JSON.parse(localStorage.getItem(DB) || '{"trips":{},"traveler_profiles":{},"price_checks":{}}');
+  const readDb = () => JSON.parse(localStorage.getItem(DB) || '{"trips":{},"traveler_profiles":{},"price_checks":{},"push_subscriptions":{}}');
   const mock = window.__mock = { mode: 'ok', bump: 0, calls: [], readDb, writeDb: (db) => localStorage.setItem(DB, JSON.stringify(db)) };
   window.__VOLORADAR_CREATE_SUPABASE_CLIENT__ = () => {
     const session = () => JSON.parse(localStorage.getItem(SESSION) || 'null');
@@ -202,7 +204,7 @@ const MOCK_SCRIPT = `
         signOut: async () => { localStorage.removeItem(SESSION); return {}; }
       },
       from(table) {
-        const pk = table === 'trips' ? 'id' : 'user_id';
+        const pk = { trips: 'id', push_subscriptions: 'endpoint' }[table] || 'user_id';
         const filters = []; let op = 'select', row;
         const run = () => {
           const db = readDb();
@@ -223,8 +225,18 @@ const MOCK_SCRIPT = `
       }
     };
   };
+  // Il servizio di notifiche del browser richiede Internet: qui è simulato
+  let permission = localStorage.getItem('__mock_perm__') || 'default', sub = null;
+  Object.defineProperty(Notification, 'permission', { get: () => permission });
+  Notification.requestPermission = async () => { permission = mock.answer || 'granted'; localStorage.setItem('__mock_perm__', permission); return permission; };
+  PushManager.prototype.getSubscription = async () => sub;
+  PushManager.prototype.subscribe = async ({ applicationServerKey }) => {
+    const endpoint = 'https://fcm.googleapis.com/fcm/send/' + Math.random();
+    return sub = { endpoint, options: { applicationServerKey: applicationServerKey.buffer }, toJSON: () => ({ endpoint, keys: { p256dh: 'p', auth: 'a' } }), unsubscribe: async () => { sub = null; return true; } };
+  };
   const realFetch = window.fetch;
   window.fetch = async (url, opts) => {
+    if (String(url).includes('price-watch')) return new Response('{"publicKey":"BAAB"}');
     if (!String(url).includes('routestack-proxy')) return realFetch(url, opts);
     const { action, params } = JSON.parse(opts.body);
     mock.calls.push({ action, params });
@@ -422,8 +434,44 @@ async function runBrowserE2ETests() {
     assert.equal(watched.chart, true);
     assert.equal(watched.hotelJob, null, 'hotel prenotato: nulla da controllare');
 
+    const alerts = await step('attivazione avvisi', `
+      const subs = () => Object.values(__mock.readDb().push_subscriptions);
+      const before = subs().length;
+      __mock.answer = 'default'; await tap('[data-do="push"]'); await new Promise((r) => setTimeout(r, 50));
+      const stillAsked = Boolean($('[data-do="push"]'));
+      __mock.answer = 'granted'; await tap('[data-do="push"]');
+      await wait(() => subs().length === 1 && !$('[data-do="push"]'), 'avvisi attivi');
+      return { before, stillAsked, owner: subs()[0].user_id, text: $('.watch').innerText, fits: noOverflow() };`);
+    assert.deepEqual([alerts.before, alerts.stillAsked, alerts.owner, alerts.fits], [0, true, 'u1', true]);
+    assert.match(alerts.text, /avviso quando scendono/);
+
+    // Notifica vera, consegnata al service worker
+    await cdp.send('Browser.grantPermissions', { origin: new URL(baseUrl).origin, permissions: ['notifications'] });
+    const registration = new Promise((resolve) => {
+      cdp.ws.addEventListener('message', (e) => {
+        const m = JSON.parse(e.data);
+        const reg = m.method === 'ServiceWorker.workerRegistrationUpdated' && m.params.registrations.find((r) => r.scopeURL === baseUrl);
+        if (reg) resolve(reg.registrationId);
+      });
+    });
+    await cdp.send('ServiceWorker.enable');
+    await cdp.send('ServiceWorker.deliverPushMessage', {
+      origin: new URL(baseUrl).origin,
+      registrationId: await registration,
+      data: JSON.stringify(dropMessage('x1', 'Lisbona', [{ kind: 'flight', price: 228, by: 45 }]))
+    });
+    const shown = await step('notifica ricevuta', `
+      const reg = await navigator.serviceWorker.ready; let n = [];
+      for (let i = 0; i < 100 && !n.length; i++) { n = await reg.getNotifications(); await new Promise((r) => setTimeout(r, 30)); }
+      const icons = await Promise.all(['icon-192.png', 'badge.png'].map(async (f) => (await fetch(f)).ok));
+      return { title: n[0]?.title, url: n[0]?.data.url, icons };`);
+    assert.match(shown.title || '', /Il volo per Lisbona è sceso a/);
+    assert.equal(shown.url, '#/t/x1');
+    assert.deepEqual(shown.icons, [true, true]);
+
     const out = await step('uscita e rientro', `
       await tap('[data-do="account"]'); await tap('#signOut'); await wait(() => $('.empty'), 'home vuota dopo uscita');
+      await wait(() => Object.keys(__mock.readDb().push_subscriptions).length === 0, 'dispositivo rimosso');
       await tap('[data-do="account"]'); type('#email', 'mario@example.com'); type('#password', 'corretta'); $('#authForm').requestSubmit();
       await wait(() => $('.trip-row'), 'viaggio dal cloud');
       return $('.trip-row').innerText;`);

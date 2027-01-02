@@ -25,3 +25,29 @@ self.addEventListener('fetch', (event) => {
       .catch(async () => (await caches.match(request.url, { ignoreSearch: true })) || Response.error())
   );
 });
+
+// Avviso di ribasso inviato dalla funzione "price-watch"
+self.addEventListener('push', (event) => {
+  let msg = {};
+  try { msg = event.data.json(); } catch { /* messaggio senza testo */ }
+  event.waitUntil(self.registration.showNotification(msg.title || 'OurTrip', {
+    body: msg.body || 'Un prezzo che segui è sceso.',
+    tag: msg.tag || 'ourtrip',
+    renotify: true,
+    lang: 'it',
+    icon: './icon-192.png',
+    badge: './badge.png',
+    data: { url: String(msg.url || '#/') }
+  }));
+});
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const hash = event.notification.data?.url || '#/';
+  const url = new URL(hash.startsWith('#') ? hash : '#/', self.registration.scope).href;
+  event.waitUntil((async () => {
+    const [open] = await self.clients.matchAll({ type: 'window' });
+    if (!open) return self.clients.openWindow(url);
+    await open.focus().catch(() => {});
+    return open.navigate(url).catch(() => self.clients.openWindow(url));
+  })());
+});

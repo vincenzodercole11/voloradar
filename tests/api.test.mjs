@@ -5,6 +5,9 @@ import * as T from '../public/js/core/trip.js';
 import { createStore } from '../public/js/core/store.js';
 import { createSync } from '../public/js/core/sync.js';
 import { createQuotes, watchJobs } from '../public/js/core/quotes.js';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import { comparePrice, dropMessage } from '../supabase/functions/price-watch/drops.js';
 import { html } from '../public/js/ui/html.js';
 
 const ROM = { iata: 'ROM', city: 'Roma' };
@@ -116,6 +119,56 @@ const tests = {
     assert.equal(T.applyChecks(booked, [check]), booked);
     assert.equal(watchJobs(booked).flight, null);
     assert.equal(watchJobs(T.pinItem(t, 'flight', flight('A', 1))).flight.pin, 'A|09:00|09:00');
+  },
+  'avvisi: quando un ribasso merita una notifica'() {
+    const t = { ...T.applyResults(trip(), 'flight', [flight('A', 300)], 100), watch: true };
+    const job = watchJobs(t).flight;
+    const check = (price, ref, at, j = job) => comparePrice('flight', j, [flight('A', price)], ref, at);
+    let r = check(297, null, 200);
+    assert.equal(r.drop, null, 'sotto 2% non disturba');
+    r = check(294, r.ref, 300);
+    assert.deepEqual(r.drop, { kind: 'flight', price: 294, by: 6 }, 'i piccoli cali si sommano');
+    assert.equal(check(294, r.ref, 400).drop, null, 'stesso prezzo: un solo avviso');
+    const up = check(350, r.ref, 400);
+    assert.equal(up.drop, null);
+    assert.equal(check(320, up.ref, 500).drop.by, 30, 'dopo un rialzo si riparte da lì');
+    assert.equal(check(250, r.ref, 600, { ...job, price: 250, at: 500 }).drop, null, 'prezzo già visto nell’app');
+    assert.equal(check(200, r.ref, 600, { ...job, sig: 'altre date', price: null }).drop, null, 'altre date: si riparte da zero');
+    assert.equal(comparePrice('flight', job, [], r.ref).ref, r.ref);
+    const direct = watchJobs({ ...t, directOnly: true }).flight;
+    assert.equal(comparePrice('flight', direct, [flight('B', 100, 1), flight('A', 299)], null).drop, null, 'conta solo il volo seguito');
+    const pin = watchJobs(T.pinItem(t, 'flight', flight('Z', 400))).flight;
+    assert.equal(comparePrice('flight', pin, [flight('A', 100), flight('Z', 380)], null).drop.price, 380);
+  },
+  'avvisi: testo e apertura del viaggio'() {
+    const one = dropMessage('x1', 'Lisbona', [{ kind: 'flight', price: 1228, by: 45 }]);
+    assert.equal(one.title, 'Il volo per Lisbona è sceso a €\u00a01.228');
+    assert.match(one.body, /45 in meno/);
+    const two = dropMessage('x1', 'Lisbona', [{ kind: 'flight', price: 228, by: 45 }, { kind: 'hotel', price: 400, by: 20 }]);
+    assert.match(two.title, /volo e hotel sono scesi/);
+    assert.match(two.body, /Volo .*228 .*Hotel .*400/);
+    assert.equal(two.url, '#/t/x1');
+  },
+  async 'service worker: tocco sull’avviso'() {
+    const on = {};
+    const log = [];
+    let windows = [];
+    const self = {
+      addEventListener: (n, f) => { on[n] = f; },
+      registration: { scope: 'https://x.test/app/' },
+      clients: { matchAll: async () => windows, openWindow: async (u) => log.push(['open', u]) }
+    };
+    vm.runInNewContext(fs.readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8'), { self, URL, caches: {} });
+    const click = async (url) => {
+      let p;
+      on.notificationclick({ notification: { close() {}, data: { url } }, waitUntil: (x) => { p = x; } });
+      await p;
+    };
+    await click('#/t/1');
+    windows = [{ focus: async () => {}, navigate: async (u) => log.push(['nav', u]) }];
+    await click('#/t/2');
+    await click('https://evil.test/');
+    assert.deepEqual(log, [['open', 'https://x.test/app/#/t/1'], ['nav', 'https://x.test/app/#/t/2'], ['nav', 'https://x.test/app/#/']]);
   },
   async 'sync: errore di rete, poi ripresa senza perdite'() {
     const store = createStore(memory());

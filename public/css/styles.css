@@ -108,7 +108,8 @@ main { padding-bottom: 96px; }
 }
 
 .watch { margin-top: 12px; }
-div.watch .muted { margin-top: 8px; max-width: 42ch; }
+div.watch p { max-width: 42ch; }
+div.watch .btn + p { margin-top: 8px; }
 .history svg { display: block; width: 100%; height: 56px; }
 .history polyline { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .history figcaption { margin-top: 6px; font-size: 0.9375rem; }

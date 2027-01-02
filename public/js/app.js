@@ -8,6 +8,7 @@ import {
   applyResults, bookItem, createTrip, currentQuote, normalizeGroup, pinItem, setDates, shiftDeparture
 } from './core/trip.js';
 import * as cloud from './supabaseClient.js';
+import { disablePush, enablePush, pushStatus } from './push.js';
 import { homeView, tripView } from './ui/views.js';
 import {
   accountSheet, addItemSheet, budgetSheet, datesSheet, editItemSheet, groupSheet, placeSheet, quoteSheet
@@ -19,6 +20,7 @@ const toastEl = document.getElementById('toast');
 let user = null;
 let syncState = '';
 let accountPanel = null;
+let push = 'unsupported';
 
 const store = createStore(localStorage);
 const quotes = createQuotes({ store, search, onChange: requestRender });
@@ -56,7 +58,7 @@ function render() {
     history.replaceState(null, '', '#/');
   }
   const key = root.contains(document.activeElement) ? document.activeElement.dataset.key : null;
-  root.innerHTML = trip ? tripView({ trip, user: name, quotes }) : homeView({ trips: store.list(), user: name });
+  root.innerHTML = trip ? tripView({ trip, user: name, quotes, push }) : homeView({ trips: store.list(), user: name });
   document.title = trip ? `${trip.destination.city} · OurTrip` : 'OurTrip';
   if (key) root.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
 }
@@ -144,6 +146,15 @@ const actions = {
   watch() {
     change((t) => ({ ...t, watch: true }));
     if (!user) actions.account();
+    else if (push === 'off') actions.push();
+  },
+  async push() {
+    try {
+      setPush(await enablePush(user.id));
+    } catch (err) {
+      console.warn('Avvisi non attivati:', err?.message || err);
+      toast('Non riesco ad attivare gli avvisi. Riprova tra poco.');
+    }
   },
   unwatch: () => change((t) => ({ ...t, watch: false })),
   refresh: () => quotes.refresh(currentId()),
@@ -225,6 +236,18 @@ async function pushProfile() {
   }
 }
 
+function setPush(next) {
+  push = next;
+  requestRender();
+}
+// Con il permesso già dato rinnova l'iscrizione di questo dispositivo, altrimenti resta il pulsante
+async function refreshPush() {
+  const uid = user.id;
+  let next = pushStatus();
+  if (next === 'granted') next = await enablePush(uid).catch(() => 'off');
+  if (user?.id === uid) setPush(next);
+}
+
 function setUser(next) {
   if (next?.id === user?.id) return;
   user = next;
@@ -232,6 +255,7 @@ function setUser(next) {
   if (user) {
     loadProfile();
     sync.start(user.id);
+    refreshPush();
   }
 }
 
@@ -245,6 +269,7 @@ const auth = {
   google: () => cloud.signInWithGoogle().then(() => ''),
   async signOut() {
     await sync.stop();
+    await disablePush().catch((err) => console.warn('Avvisi non disattivati:', err?.message || err));
     await cloud.signOutUser();
     setUser(null);
     // Su questo dispositivo restano solo i viaggi non ancora nel cloud

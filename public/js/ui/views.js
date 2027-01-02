@@ -73,7 +73,7 @@ function trendText(delta) {
   return html`<span class="${delta < 0 ? 'down' : 'up'}">${delta < 0 ? '↓' : '↑'} ${euro(Math.abs(delta))}</span>`;
 }
 
-export function tripView({ trip, user, quotes }) {
+export function tripView({ trip, user, quotes, push }) {
   const c = costs(trip);
   const n = nights(trip);
   const past = trip.dep < todayIso();
@@ -105,7 +105,7 @@ export function tripView({ trip, user, quotes }) {
             : html`<span class="muted">${checked.length ? `Controllato ${ago(Math.min(...checked))}` : ''}</span>
               <button type="button" class="link" data-do="refresh" data-key="refresh">Aggiorna</button>`}
         </p>
-        ${past || allBooked ? '' : watchBox(trip, user)}
+        ${past || allBooked ? '' : watchBox(trip, user, push)}
       </section>
 
       <div class="detail">
@@ -121,12 +121,20 @@ export function tripView({ trip, user, quotes }) {
     </main>`;
 }
 
-function watchBox(trip, user) {
+const PUSH_TEXT = {
+  on: 'Ricevi un avviso quando scendono.',
+  denied: 'Gli avvisi sono bloccati: consenti le notifiche per OurTrip nelle impostazioni del browser.',
+  install: 'Per ricevere gli avvisi, aggiungi OurTrip alla schermata Home e aprila da lì.'
+};
+
+function watchBox(trip, user, push) {
   if (!trip.watch) return html`<button type="button" class="btn btn-main watch" data-do="watch" data-key="watch">Salva e segui il prezzo</button>`;
   if (!user) return html`<div class="watch"><button type="button" class="btn btn-main" data-do="watch" data-key="watch">Accedi per attivare il controllo</button>
     <p class="muted">Il viaggio è salvato su questo dispositivo. Con un account i prezzi vengono controllati ogni giorno, anche ad app chiusa.</p></div>`;
-  return html`<p class="watch"><strong>Viaggio salvato.</strong> <span class="muted">Prezzi controllati ogni giorno, anche ad app chiusa.</span>
-    <button type="button" class="link" data-do="unwatch" data-key="watch">Interrompi</button></p>`;
+  return html`<div class="watch">
+    ${push === 'off' ? html`<button type="button" class="btn btn-main" data-do="push" data-key="push">Avvisami se il prezzo scende</button>` : ''}
+    <p><strong>Viaggio salvato.</strong> <span class="muted">Prezzi controllati ogni giorno, anche ad app chiusa. ${PUSH_TEXT[push] || ''}</span></p>
+    <button type="button" class="link" data-do="unwatch" data-key="watch">Interrompi</button></div>`;
 }
 
 function budgetLine(trip, c) {

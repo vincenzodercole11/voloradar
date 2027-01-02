@@ -36,9 +36,15 @@ export function watchJobs(trip) {
   const job = (kind, action, params) => {
     const q = currentQuote(trip, kind);
     if (q?.booked) return null;
-    return { action, params, sig: sigOf(trip, kind), pin: q?.mode === 'pin' ? itemKey(kind, q.item) : null };
+    return {
+      action, params, sig: sigOf(trip, kind),
+      pin: q?.mode === 'pin' ? itemKey(kind, q.item) : null,
+      direct: kind === 'flight' && trip.directOnly,
+      price: q?.item?.price ?? null, // ultimo prezzo visto nell'app: l'avviso parte da qui
+      at: q?.checkedAt ?? null
+    };
   };
-  return { flight: job('flight', 'flights', flightParams(trip)), hotel: job('hotel', 'hotels', hotelParams(trip)) };
+  return { city: trip.destination.city, flight: job('flight', 'flights', flightParams(trip)), hotel: job('hotel', 'hotels', hotelParams(trip)) };
 }
 
 export function createQuotes({ store, search, onChange = () => {} }) {

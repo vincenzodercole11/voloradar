@@ -214,6 +214,20 @@ export async function fetchChecks(userId) {
   return (data || []).map((c) => ({ tripId: c.trip_id, kind: c.kind, sig: c.sig, at: Date.parse(c.checked_at), items: c.items }));
 }
 
+// Dispositivi che ricevono gli avvisi di ribasso
+export async function savePushSubscription(userId, { endpoint, keys }) {
+  const client = await ensureSupabase();
+  const { error } = await client.from('push_subscriptions')
+    .upsert({ endpoint, user_id: userId, p256dh: keys.p256dh, auth: keys.auth, updated_at: new Date().toISOString() }, { onConflict: 'endpoint' });
+  if (error) throw error;
+}
+
+export async function deletePushSubscription(endpoint) {
+  const client = await ensureSupabase();
+  const { error } = await client.from('push_subscriptions').delete().eq('endpoint', endpoint);
+  if (error) throw error;
+}
+
 export async function upsertTrip(row) {
   const client = await ensureSupabase();
   const { error } = await client.from('trips').upsert(row, { onConflict: 'id' });
