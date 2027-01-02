@@ -1,4 +1,4 @@
-import { findAirports, extractIata } from './airports.js?v=20270102k';
+import { findAirports, extractIata } from './airports.js?v=20270102l';
 import {
   searchFlightsLocal,
   searchHotelsLocal,
@@ -6,7 +6,7 @@ import {
   searchFlightsWithFallback,
   searchHotelsWithFallback,
   searchActivitiesWithFallback
-} from './travelEngine.js?v=20270102k';
+} from './travelEngine.js?v=20270102l';
 import {
   initSupabase,
   getSupabaseStatus,
@@ -21,8 +21,8 @@ import {
   deleteTripFromCloud,
   fetchTravelerProfile,
   saveTravelerProfile
-} from './supabaseClient.js?v=20270102k';
-import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102k';
+} from './supabaseClient.js?v=20270102l';
+import { createItalianCalendarController, addDaysIso } from './italianCalendar.js?v=20270102l';
 
 const RECENT_KEY = 'voloradar_recent_searches_v1';
 const TRIP_KEY = 'voloradar_trip_v1';

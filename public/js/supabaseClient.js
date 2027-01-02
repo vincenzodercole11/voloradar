@@ -68,7 +68,12 @@ export async function signInWithEmail(email, password) {
 
 export async function signUpWithEmail(email, password) {
   if (!supabase) throw new Error('Supabase non configurato.');
-  const { data, error } = await supabase.auth.signUp({ email, password });
+  const emailRedirectTo = `${window.location.origin}${window.location.pathname}`;
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: { emailRedirectTo }
+  });
   if (error) throw error;
   return data;
 }
