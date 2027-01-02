@@ -57,7 +57,7 @@ function tripRow(trip) {
       <span class="trip-name">${trip.destination.city}</span>
       <span class="trip-cost">${c.total ? euro(c.total) : '—'}</span>
       <span class="muted">${dateRange(trip.dep, trip.ret)} · ${trip.group.name}</span>
-      <span class="muted trip-delta">${t ? trendText(t.delta) : c.total && !c.complete ? 'parziale' : ''}</span>
+      <span class="muted trip-delta">${t ? trendText(t.delta) : c.total && !c.complete ? 'parziale' : trip.watch ? 'seguito' : ''}</span>
     </a>
   </li>`;
 }
@@ -105,6 +105,7 @@ export function tripView({ trip, user, quotes }) {
             : html`<span class="muted">${checked.length ? `Controllato ${ago(Math.min(...checked))}` : ''}</span>
               <button type="button" class="link" data-do="refresh" data-key="refresh">Aggiorna</button>`}
         </p>
+        ${past || allBooked ? '' : watchBox(trip, user)}
       </section>
 
       <div class="detail">
@@ -118,6 +119,14 @@ export function tripView({ trip, user, quotes }) {
         <button type="button" class="link danger" data-do="delete-trip" data-key="delete">Elimina viaggio</button>
       </div>
     </main>`;
+}
+
+function watchBox(trip, user) {
+  if (!trip.watch) return html`<button type="button" class="btn btn-main watch" data-do="watch" data-key="watch">Salva e segui il prezzo</button>`;
+  if (!user) return html`<div class="watch"><button type="button" class="btn btn-main" data-do="watch" data-key="watch">Accedi per attivare il controllo</button>
+    <p class="muted">Il viaggio è salvato su questo dispositivo. Con un account i prezzi vengono controllati ogni giorno, anche ad app chiusa.</p></div>`;
+  return html`<p class="watch"><strong>Viaggio salvato.</strong> <span class="muted">Prezzi controllati ogni giorno, anche ad app chiusa.</span>
+    <button type="button" class="link" data-do="unwatch" data-key="watch">Interrompi</button></p>`;
 }
 
 function budgetLine(trip, c) {

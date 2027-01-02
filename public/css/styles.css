@@ -107,6 +107,12 @@ main { padding-bottom: 96px; }
   .detail { padding-top: 24px; }
 }
 
+.watch { margin-top: 12px; }
+div.watch .muted { margin-top: 8px; max-width: 42ch; }
+.history svg { display: block; width: 100%; height: 56px; }
+.history polyline { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.history figcaption { margin-top: 6px; font-size: 0.9375rem; }
+
 /* Confronto date */
 .dates { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 4px; margin-top: 16px; }
 .date { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 6px; min-height: 148px; }

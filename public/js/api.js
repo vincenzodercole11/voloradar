@@ -1,6 +1,6 @@
 // Unico punto di contatto con la funzione Supabase "routestack-proxy".
 // Restituisce la lista (anche vuota) oppure lancia un errore: mai dati inventati.
-const TIMEOUT_MS = 60000;
+const TIMEOUT_MS = 90000;
 
 const price = (v) => (Number(v) > 0 ? Math.round(Number(v)) : null);
 

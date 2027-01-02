@@ -1,13 +1,45 @@
 // Ricerche prezzi: cache, richieste in corso e applicazione dei risultati al viaggio giusto.
 import {
-  applyResults, candidateDates, currentQuote, flightSig, hotelSig, needsRefresh, nights,
+  applyResults, candidateDates, currentQuote, flightSig, hotelSig, itemKey, needsRefresh, nights,
   roomsFor, scanRows, scanSig, sigOf, todayIso, withScanRow
 } from './trip.js';
 import { searchName } from '../airports.js';
 import { addDaysIso } from '../italianCalendar.js';
 
 const CACHE_MS = 30 * 60 * 1000;
-const SCAN_PARALLEL = 3;
+const SCAN_PARALLEL = 2; // con più richieste insieme il fornitore rallenta e fallisce
+
+export const flightParams = (trip, dep = trip.dep) => ({
+  origin: trip.origin.iata,
+  destination: trip.destination.iata,
+  departureDate: dep,
+  returnDate: addDaysIso(dep, nights(trip)),
+  passengers: trip.group.adults,
+  children: trip.group.childrenAges.length,
+  childrenAges: trip.group.childrenAges,
+  cabin: trip.cabin
+});
+
+export const hotelParams = (trip) => ({
+  cityName: searchName(trip.destination),
+  cityCode: trip.destination.iata,
+  checkIn: trip.dep,
+  checkOut: trip.ret,
+  guests: trip.group.adults,
+  children: trip.group.childrenAges.length,
+  childrenAges: trip.group.childrenAges,
+  rooms: roomsFor(trip)
+});
+
+// Cosa deve cercare il controllo giornaliero sul server (funzione "price-watch")
+export function watchJobs(trip) {
+  const job = (kind, action, params) => {
+    const q = currentQuote(trip, kind);
+    if (q?.booked) return null;
+    return { action, params, sig: sigOf(trip, kind), pin: q?.mode === 'pin' ? itemKey(kind, q.item) : null };
+  };
+  return { flight: job('flight', 'flights', flightParams(trip)), hotel: job('hotel', 'hotels', hotelParams(trip)) };
+}
 
 export function createQuotes({ store, search, onChange = () => {} }) {
   const cache = new Map(); // chiave -> { at, items }
@@ -41,28 +73,10 @@ export function createQuotes({ store, search, onChange = () => {} }) {
   const keyOf = (trip, kind, dep) => `${kind}:${kind === 'flight' ? flightSig(trip, dep) : hotelSig(trip)}`;
 
   const loadFlights = (trip, dep, force) =>
-    load(keyOf(trip, 'flight', dep), 'flights', {
-      origin: trip.origin.iata,
-      destination: trip.destination.iata,
-      departureDate: dep,
-      returnDate: addDaysIso(dep, nights(trip)),
-      passengers: trip.group.adults,
-      children: trip.group.childrenAges.length,
-      childrenAges: trip.group.childrenAges,
-      cabin: trip.cabin
-    }, force);
+    load(keyOf(trip, 'flight', dep), 'flights', flightParams(trip, dep), force);
 
   const loadHotels = (trip, force) =>
-    load(keyOf(trip, 'hotel'), 'hotels', {
-      cityName: searchName(trip.destination),
-      cityCode: trip.destination.iata,
-      checkIn: trip.dep,
-      checkOut: trip.ret,
-      guests: trip.group.adults,
-      children: trip.group.childrenAges.length,
-      childrenAges: trip.group.childrenAges,
-      rooms: roomsFor(trip)
-    }, force);
+    load(keyOf(trip, 'hotel'), 'hotels', hotelParams(trip), force);
 
   async function refreshKind(id, kind, force) {
     const trip = store.get(id);

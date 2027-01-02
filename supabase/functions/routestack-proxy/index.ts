@@ -76,7 +76,36 @@ async function rsPost(path: string, token: string, body: unknown, currency = "US
   if (!res.ok) {
     throw new Error(json?.message || `RouteStack ${path} failed (${res.status})`);
   }
+  // Failures also arrive as HTTP 200 with success: false; only "no data" is a real empty result
+  if (json?.success === false && !/^no .*found/i.test(String(json.message || ""))) {
+    throw new Error(json.message || `RouteStack ${path} failed (${json.code})`);
+  }
   return json;
+}
+
+// The flight search normally answers in 15-25 s, or gives up with an error after 50 s.
+// If the first request is slow or fails, start a second one and use whichever succeeds first.
+function withBackup<T>(run: () => Promise<T>, delayMs: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    let failures = 0;
+    let started = false;
+    const attempt = () =>
+      run().then(resolve, (err) => {
+        failures++;
+        if (failures === 2) reject(err);
+        else startBackup();
+      });
+    const startBackup = () => {
+      if (started) return;
+      started = true;
+      clearTimeout(timer);
+      attempt();
+    };
+    const timer = setTimeout(startBackup, delayMs);
+    attempt().then(() => {
+      if (!started) clearTimeout(timer);
+    });
+  });
 }
 
 function mapCabin(cabin: string): string {
@@ -164,13 +193,13 @@ async function handleFlights(token: string, params: any) {
   };
   if (returnDate) payload.returnDate = returnDate;
 
-  const data = await rsPost("/mcp/flight/search", token, payload, "USD");
+  const data = await withBackup(() => rsPost("/mcp/flight/search", token, payload, "USD"), 26_000);
   const rawList = Array.isArray(data?.result)
     ? data.result
     : data?.result?.flights || data?.flights || [];
   const items = Array.isArray(rawList) ? rawList : [];
 
-  return items.slice(0, 25).map((item: any, idx: number) => {
+  const offers = items.map((item: any, idx: number) => {
     const segments = Array.isArray(item.flights)
       ? item.flights
       : Array.isArray(item.segments)
@@ -219,7 +248,10 @@ async function handleFlights(token: string, params: any) {
       outbound: normalizeFlightLeg(primaryOut, origin, destination),
       inbound: returnDate && inboundSegs.length > 0 ? normalizeFlightLeg(inboundSegs, destination, origin) : null,
     };
-  }).filter((f: any) => f.price > 0);
+  }).filter((f: any) => f.price > 0).sort((a: any, b: any) => a.price - b.price);
+  // Hundreds of offers come back: keep the cheapest ones, and always some direct flights
+  const direct = offers.filter((f: any) => f.outbound.stops === 0 && (!f.inbound || f.inbound.stops === 0));
+  return [...new Set([...offers.slice(0, 30), ...direct.slice(0, 15)])];
 }
 
 async function handleHotels(token: string, params: any) {

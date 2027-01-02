@@ -184,8 +184,8 @@ async function connectCdpPage(debugPort) {
 const MOCK_SCRIPT = `
 (() => {
   const DB = '__mock_db__', SESSION = '__mock_session__';
-  const readDb = () => JSON.parse(localStorage.getItem(DB) || '{"trips":{},"traveler_profiles":{}}');
-  const mock = window.__mock = { mode: 'ok', bump: 0, calls: [], readDb };
+  const readDb = () => JSON.parse(localStorage.getItem(DB) || '{"trips":{},"traveler_profiles":{},"price_checks":{}}');
+  const mock = window.__mock = { mode: 'ok', bump: 0, calls: [], readDb, writeDb: (db) => localStorage.setItem(DB, JSON.stringify(db)) };
   window.__VOLORADAR_CREATE_SUPABASE_CLIENT__ = () => {
     const session = () => JSON.parse(localStorage.getItem(SESSION) || 'null');
     return {
@@ -213,7 +213,7 @@ const MOCK_SCRIPT = `
           return hit;
         };
         const q = {
-          select: () => q, eq: (k, v) => (filters.push([k, v]), q),
+          select: () => q, order: () => q, limit: () => q, eq: (k, v) => (filters.push([k, v]), q),
           upsert: (r) => (op = 'upsert', row = r, q), delete: () => (op = 'delete', q),
           maybeSingle: async () => ({ data: run()[0] || null, error: null }),
           single: async () => ({ data: run()[0] || row, error: null }),
@@ -396,7 +396,7 @@ async function runBrowserE2ETests() {
     assert.equal(reloaded.items, 2);
 
     const login = await step('accesso e cloud', `
-      await tap('[data-do="account"]');
+      await tap('[data-do="watch"]'); // senza account chiede l'accesso
       const submit = (p) => { type('#email', 'mario@example.com'); type('#password', p); $('#authForm').requestSubmit(); };
       submit('sbagliata'); await wait(() => $('.notice'), 'errore accesso'); const wrong = $('.notice').textContent;
       submit('corretta'); await wait(() => !$('#sheet').open, 'accesso');
@@ -406,6 +406,21 @@ async function runBrowserE2ETests() {
     assert.equal(login.wrong, 'Email o password non corrette.');
     assert.equal(login.name, 'mario');
     assert.ok(login.groups.includes('Amici'));
+
+    const watched = await step('prezzi controllati ad app chiusa', `
+      const saved = () => Object.values(__mock.readDb().trips)[0].days_json;
+      await wait(() => saved().watch && saved().jobs, 'viaggio seguito nel cloud');
+      const text = $('.watch').innerText, before = total(), { jobs } = saved(), db = __mock.readDb();
+      const old = saved().flight.item;
+      db.price_checks.c1 = { id: 'c1', user_id: 'u1', trip_id: saved().id, kind: 'flight', sig: jobs.flight.sig, checked_at: new Date(Date.now() + 1000).toISOString(), items: [{ ...old, price: old.price - 40 }] };
+      __mock.writeDb(db);
+      document.dispatchEvent(new Event('visibilitychange'));
+      await wait(() => total() === before - 40, 'nuovo prezzo dal server');
+      await tap('[data-do="open-flight"]'); const chart = Boolean($('.history polyline')); await tap('[data-close]');
+      return { text, chart, hotelJob: jobs.hotel };`);
+    assert.match(watched.text, /controllati ogni giorno/);
+    assert.equal(watched.chart, true);
+    assert.equal(watched.hotelJob, null, 'hotel prenotato: nulla da controllare');
 
     const out = await step('uscita e rientro', `
       await tap('[data-do="account"]'); await tap('#signOut'); await wait(() => $('.empty'), 'home vuota dopo uscita');

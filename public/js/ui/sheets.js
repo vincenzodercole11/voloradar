@@ -217,6 +217,19 @@ const googleLink = (trip, kind) =>
     ? `https://www.google.com/travel/flights?q=${encodeURIComponent(`Flights to ${trip.destination.iata} from ${trip.origin.iata} on ${trip.dep} through ${trip.ret}`)}&curr=EUR&hl=it`
     : `https://www.google.com/travel/search?q=${encodeURIComponent(`hotel ${trip.destination.city}`)}&hl=it`;
 
+function historyChart(history, tr) {
+  const prices = history.map((p) => p.price);
+  const max = Math.max(...prices);
+  const span = max - tr.min || 1;
+  const t0 = history[0].at;
+  const time = history[history.length - 1].at - t0 || 1;
+  const points = history.map((p) => `${(((p.at - t0) / time) * 100).toFixed(1)},${(36 - ((p.price - tr.min) / span) * 32).toFixed(1)}`).join(' ');
+  const label = `${plural(tr.count, 'rilevazione', 'rilevazioni')} dal ${dayMonth(todayIso(new Date(tr.since)))}`;
+  return html`<figure class="history">
+    <svg viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label="${label}: da ${euro(prices[0])} a ${euro(prices[prices.length - 1])}"><polyline points="${points}"/></svg>
+    <figcaption class="muted">${label}. Minimo ${euro(tr.min)}, massimo ${euro(max)}</figcaption></figure>`;
+}
+
 export function quoteSheet({ kind, getTrip, quotes, actions }) {
   let options = null;
   let failed = false;
@@ -254,7 +267,7 @@ export function quoteSheet({ kind, getTrip, quotes, actions }) {
               ? html`${segmented('cabin', 'Classe', [['ECONOMY', 'Economy'], ['PREMIUM_ECONOMY', 'Premium'], ['BUSINESS', 'Business'], ['FIRST', 'First']], trip.cabin)}
                 <label class="field-row"><span>Solo voli diretti</span><input type="checkbox" class="switch" id="direct" data-key="direct" ${trip.directOnly ? html`checked` : ''} /></label>`
               : stepper('rooms', 'Camere', '', roomsFor(trip), 1, 6)}
-            ${tr ? html`<p class="muted">${plural(tr.count, 'rilevazione', 'rilevazioni')} dal ${dayMonth(todayIso(new Date(tr.since)))}, minimo ${euro(tr.min)}</p>` : ''}
+            ${tr ? historyChart(q.history, tr) : ''}
             ${optionList(trip, q)}`}
         </div>
         ${q?.booked ? '' : html`<div class="sheet-foot">
@@ -495,7 +508,7 @@ export function accountSheet({ getUser, auth, syncState }) {
         <div class="sheet-foot"><button type="button" class="btn" id="signOut" ${busy ? html`disabled` : ''}>Esci</button></div>`;
       return html`${head(mode === 'login' ? 'Accedi' : 'Crea account')}
         <div class="sheet-body">
-          <p class="muted">Serve solo per ritrovare i viaggi su altri dispositivi.</p>
+          <p class="muted">Serve per controllare i prezzi ogni giorno e ritrovare i viaggi su altri dispositivi.</p>
           <button type="button" class="btn" id="google">Continua con Google</button>
           <form id="authForm">
             <label class="field-label" for="email">Email</label>

@@ -141,6 +141,11 @@ const actions = {
   account() {
     accountPanel = accountSheet({ getUser: () => user, auth, syncState: () => syncState });
   },
+  watch() {
+    change((t) => ({ ...t, watch: true }));
+    if (!user) actions.account();
+  },
+  unwatch: () => change((t) => ({ ...t, watch: false })),
   refresh: () => quotes.refresh(currentId()),
   'pick-date': (dep) => change((t) => (dep === t.dep ? t : shiftDeparture(t, dep))),
   'edit-destination': () => placeSheet({

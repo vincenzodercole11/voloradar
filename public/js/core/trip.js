@@ -59,7 +59,8 @@ export function createTrip({ id = newId(), origin, destination, dep, ret, flex =
     flight: null,
     hotel: null,
     scan: null,
-    items: []
+    items: [],
+    watch: false // controllo giornaliero sul server
   };
 }
 
@@ -169,6 +170,18 @@ export function applyResults(trip, kind, items, at = Date.now()) {
   };
 }
 
+// Rilevazioni fatte dal server mentre l'app era chiusa, dalla più vecchia alla più recente
+export function applyChecks(trip, checks) {
+  let t = trip;
+  for (const c of [...checks].sort((a, b) => a.at - b.at)) {
+    const q = t[c.kind];
+    if (c.sig !== sigOf(t, c.kind) || q?.booked || (q?.sig === c.sig && q.checkedAt >= c.at)) continue;
+    t = applyResults(t, c.kind, c.items, c.at);
+    if (c.kind === 'flight') t = withScanRow(t, t.dep, c.items, c.at);
+  }
+  return t;
+}
+
 export function pinItem(trip, kind, item, at = Date.now()) {
   return {
     ...trip,
@@ -226,7 +239,7 @@ export function needsRefresh(trip, kind, now = Date.now()) {
 }
 
 // ---------- Cloud (tabella "trips" già esistente: il viaggio completo sta in days_json) ----------
-export function toRow(trip, userId) {
+export function toRow(trip, userId, jobs = null) {
   return {
     id: trip.id,
     user_id: userId,
@@ -237,7 +250,7 @@ export function toRow(trip, userId) {
     return_date: trip.ret,
     flight_json: trip.flight?.item || null,
     hotel_json: trip.hotel?.item || null,
-    days_json: trip
+    days_json: { ...trip, jobs }
   };
 }
 
@@ -254,7 +267,8 @@ export function isValidTrip(t) {
 export function fromRow(row, findPlace) {
   const saved = row.days_json;
   if (saved && !Array.isArray(saved)) {
-    const trip = { ...saved, id: row.id };
+    const { jobs: _jobs, ...rest } = saved;
+    const trip = { ...rest, id: row.id };
     return isValidTrip(trip) ? trip : null;
   }
   const flight = row.flight_json;

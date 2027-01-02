@@ -201,6 +201,19 @@ export async function fetchTrips(userId) {
   return data || [];
 }
 
+// Prezzi rilevati dal controllo giornaliero
+export async function fetchChecks(userId) {
+  const client = await ensureSupabase();
+  const { data, error } = await client
+    .from('price_checks')
+    .select('trip_id, kind, sig, checked_at, items')
+    .eq('user_id', userId)
+    .order('checked_at', { ascending: false })
+    .limit(500);
+  if (error) throw error;
+  return (data || []).map((c) => ({ tripId: c.trip_id, kind: c.kind, sig: c.sig, at: Date.parse(c.checked_at), items: c.items }));
+}
+
 export async function upsertTrip(row) {
   const client = await ensureSupabase();
   const { error } = await client.from('trips').upsert(row, { onConflict: 'id' });

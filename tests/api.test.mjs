@@ -4,7 +4,7 @@ import { addDaysIso, getItalianHolidaysMap } from '../public/js/italianCalendar.
 import * as T from '../public/js/core/trip.js';
 import { createStore } from '../public/js/core/store.js';
 import { createSync } from '../public/js/core/sync.js';
-import { createQuotes } from '../public/js/core/quotes.js';
+import { createQuotes, watchJobs } from '../public/js/core/quotes.js';
 import { html } from '../public/js/ui/html.js';
 
 const ROM = { iata: 'ROM', city: 'Roma' };
@@ -108,12 +108,23 @@ const tests = {
     b.mergeCloud([]);
     assert.equal(b.get(t.id), null, 'eliminato altrove: sparisce');
   },
+  'controllo giornaliero: ignora date vecchie e prenotazioni'() {
+    const t = trip();
+    const check = { kind: 'flight', sig: T.flightSig(t), at: 5, items: [flight('A', 100)] };
+    assert.equal(T.applyChecks(T.shiftDeparture(t, addDaysIso(dep, 1)), [check]).flight, null);
+    const booked = T.bookItem(t, 'flight', 280);
+    assert.equal(T.applyChecks(booked, [check]), booked);
+    assert.equal(watchJobs(booked).flight, null);
+    assert.equal(watchJobs(T.pinItem(t, 'flight', flight('A', 1))).flight.pin, 'A|09:00|09:00');
+  },
   async 'sync: errore di rete, poi ripresa senza perdite'() {
     const store = createStore(memory());
     const t = store.add(trip());
     const rows = new Map();
     let down = true;
+    let checks = [];
     const cloud = {
+      fetchChecks: async () => checks,
       fetchTrips: async () => { if (down) throw new Error('rete'); return [...rows.values()]; },
       upsertTrip: async (r) => rows.set(r.id, structuredClone(r)),
       deleteTrip: async (_u, id) => rows.delete(id)
@@ -128,6 +139,16 @@ const tests = {
     down = false;
     await sync.pull();
     assert.equal(rows.size, 1);
+    // Il server ha controllato i prezzi ad app chiusa
+    store.update(t.id, (x) => ({ ...x, watch: true }));
+    await sync.pull();
+    const { jobs } = rows.get(t.id).days_json;
+    assert.deepEqual([jobs.flight.params.destination, jobs.hotel.params.cityName, jobs.flight.sig], ['LIS', 'Lisbon, Portugal', T.flightSig(t)]);
+    checks = [[300, 1e12], [250, 2e12]].map(([p, at]) => ({ tripId: t.id, kind: 'flight', sig: jobs.flight.sig, at, items: [flight('A', p)] }));
+    await sync.pull();
+    await sync.pull();
+    assert.deepEqual(store.get(t.id).flight.history.map((h) => h.price), [300, 250], 'ogni rilevazione conta una volta');
+    assert.equal(rows.get(t.id).flight_json.price, 250);
     store.remove(t.id);
     await sync.pull();
     assert.deepEqual([rows.size, store.list().length], [0, 0], 'il viaggio eliminato non ritorna');
